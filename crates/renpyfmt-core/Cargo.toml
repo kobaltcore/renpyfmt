@@ -1,0 +1,10 @@
+[package]
+name = "renpyfmt-core"
+description = "Source-preserving Ren'Py parsing and formatting core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+publish.workspace = true

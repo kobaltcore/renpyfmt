@@ -1,0 +1,13 @@
+[package]
+name = "renpyfmt"
+description = "Command-line entry point for the Ren'Py source formatter"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+publish.workspace = true
+
+[dependencies]
+clap.workspace = true

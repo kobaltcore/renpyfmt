@@ -1,5 +1,7 @@
 # Changelog
 
+Historical releases before the fresh workspace implementation.
+
 ## v0.2.0
 
 ### Added
