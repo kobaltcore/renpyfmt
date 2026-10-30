@@ -75,12 +75,6 @@ impl Parser<'_> {
                         let Some(child_token) = line.code.get(child_start) else {
                             return self.error(line.span.end, "expected init statement or block");
                         };
-                        if self.text(child_token) == "init" {
-                            return self.error(
-                                child_token.span.start,
-                                "nested inline init is not allowed",
-                            );
-                        }
                         let child_line = Line {
                             indent: line.indent,
                             span: child_token.span.start..line.span.end,
@@ -502,7 +496,13 @@ impl Parser<'_> {
                 continue;
             }
             if matches!(keyword, "is" | "take" | "del") {
-                let Some(value) = code.get(index + 1).filter(|token| self.word(token)) else {
+                let Some(value) = code.get(index + 1).filter(|token| {
+                    if keyword == "is" {
+                        self.word(token)
+                    } else {
+                        self.name(token)
+                    }
+                }) else {
                     return self.error(code[index].span.end, "expected style or property name");
                 };
                 if keyword == "del" && !style_property(self.text(value)) {

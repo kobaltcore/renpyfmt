@@ -18,6 +18,7 @@ fn explicit_init_wrappers_and_labels_remain_explicit() {
     assert!(output.contains("init 10 python early:"));
     assert!(output.contains("init label setup(x=1, *, mode=True) hide:"));
     assert!(output.contains("init 20 image beach = \"beach.png\"  # asset"));
+    assert_invariants("init 10 init -20 python:\n  value = 1\n");
 }
 
 #[test]
@@ -60,6 +61,7 @@ fn invalid_python_styles_and_translations_reject_before_output() {
         "style x imaginary_property 1\n",
         "style x size 10 size 20\n",
         "style x is a is b\n",
+        "style x take with\n",
         "translate german strings:\n  old \"x\"\n",
         "translate german strings:\n  new \"x\"\n",
         "translate german strings:\n  old \"x\"\n  old \"y\"\n",
