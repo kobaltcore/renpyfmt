@@ -71,3 +71,68 @@ fn extended_dialogue_preserves_attributes_arguments_and_clause_order() {
         assert!(parse(source).is_err(), "accepted {source:?}");
     }
 }
+
+#[test]
+fn signatures_follow_renpy_names_and_reject_wrapper_injection() {
+    for source in [
+        "label test(async=1, /, await=2, *, yield=3):\n    pass\n",
+        "call test(if=1, await=2)\n",
+        "menu(if=1):\n    \"Choice\"(await=2):\n        pass\n",
+        "e \"Hello\" (if=1, await=2)\n",
+    ] {
+        assert_invariants(source);
+    }
+    for source in [
+        "label test() -> int:\n    pass\n",
+        "label test(a: int):\n    pass\n",
+        "label test(a,a):\n    pass\n",
+        "call test(a=1,a=2)\n",
+        "call test(a=1,2)\n",
+        "call test() or (1)\n",
+        "label test(*, **kw):\n    pass\n",
+        "label test(a, **kw, b):\n    pass\n",
+    ] {
+        assert!(parse(source).is_err(), "accepted {source:?}");
+    }
+}
+
+#[test]
+fn monologue_delimiter_scope_and_menu_caption_rules_match_reference() {
+    for source in [
+        "rpy monologue none\ne \"\"\"First.\n\nSecond.\"\"\" id single\n",
+        "rpy monologue single\ne \"\"\"First.\"\"\" id single\n",
+        "e r\"\"\"First.\n\nSecond.\"\"\" id raw\n",
+        "menu:\n    \"\"\n    e \"Caption\"\n    \"Choice\":\n        pass\n",
+        "menu:\n    e \"Caption\"\n    r\"\"\n    \"Choice\":\n        pass\n",
+        "e \"\"\"First.\n\nSecond.\"\"\" (id=1)\n",
+    ] {
+        assert_invariants(source);
+    }
+    for source in [
+        "e \"\"\"First.\n\nSecond.\"\"\" id multi\n",
+        "rpy monologue single\ne \"\"\"First.\nSecond.\"\"\" id multi\n",
+        "label start:\n    rpy monologue none\n    e \"\"\"First.\n\nSecond.\"\"\" id okay\ne \"\"\"First.\n\nSecond.\"\"\" id invalid\n",
+        "menu:\n    e \"\"\"First.\n\nSecond.\"\"\"\n    \"Choice\":\n        pass\n",
+        "menu:\n    \"Nonempty\"\n    e \"Caption\"\n    \"Choice\":\n        pass\n",
+    ] {
+        assert!(parse(source).is_err(), "accepted {source:?}");
+    }
+}
+
+#[test]
+fn menu_speaker_expressions_and_single_literal_choices_follow_reference() {
+    for source in [
+        "menu:\n    \"speaker\" \"Caption\"\n    \"Choice\":\n        pass\n",
+        "menu:\n    speakers[\"eileen\"] happy \"Caption\" nointeract\n    \"Choice\":\n        pass\n",
+        "e[\"speaker\"] @ -sad \"Hello\"\n",
+    ] {
+        assert_invariants(source);
+    }
+    for source in [
+        "menu:\n    \"\"\"Choice\"\"\":\n        pass\n",
+        "menu:\n    \"\"\"Caption\"\"\"\n    \"Choice\":\n        pass\n",
+        "menu:\n    \"Caption\" nointeract\n    \"Choice\":\n        pass\n",
+    ] {
+        assert!(parse(source).is_err(), "accepted {source:?}");
+    }
+}

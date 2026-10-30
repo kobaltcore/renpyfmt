@@ -16,6 +16,7 @@ pub fn parse(source: &str) -> Result<Document<'_>, Diagnostic> {
         lines,
         index: 0,
         has_global_label: false,
+        monologue_delimiter: "\n\n",
     };
     let items = parser.items(0)?;
     Ok(Document {
@@ -120,10 +121,12 @@ pub(super) struct Parser<'a> {
     pub(super) lines: Vec<Line>,
     pub(super) index: usize,
     pub(super) has_global_label: bool,
+    pub(super) monologue_delimiter: &'static str,
 }
 
 impl Parser<'_> {
     pub(super) fn items(&mut self, indent: usize) -> Result<Vec<Item>, Diagnostic> {
+        let monologue_delimiter = self.monologue_delimiter;
         let mut items = Vec::new();
         while let Some(line) = self.lines.get(self.index) {
             if line.code.is_empty() {
@@ -172,6 +175,7 @@ impl Parser<'_> {
             };
             items.push(Item::Statement(statement));
         }
+        self.monologue_delimiter = monologue_delimiter;
         Ok(items)
     }
 
@@ -263,6 +267,31 @@ impl Parser<'_> {
         })
     }
 
+    pub(super) fn monologue_parts(&self, token: &Token) -> usize {
+        let text = self.text(token);
+        if text.starts_with('r') {
+            return 1;
+        }
+        if !(text.starts_with("\"\"\"") || text.starts_with("'''") || text.starts_with("```")) {
+            return 1;
+        }
+        let body = &text[3..text.len() - 3];
+        let normalized = body.replace("\r\n", "\n").replace('\r', "\n");
+        let normalized = normalized
+            .split('\n')
+            .map(|line| line.trim_matches(' '))
+            .collect::<Vec<_>>()
+            .join("\n");
+        if self.monologue_delimiter.is_empty() {
+            usize::from(!normalized.trim().is_empty())
+        } else {
+            normalized
+                .split(self.monologue_delimiter)
+                .filter(|part| !part.trim().is_empty())
+                .count()
+        }
+    }
+
     fn validate_say_attributes(&self, code: &[Token]) -> Result<(), Diagnostic> {
         let mut index = 0;
         while index < code.len() {
@@ -307,6 +336,12 @@ impl Parser<'_> {
             match self.text(&code[index]) {
                 "nointeract" => index += 1,
                 "id" => {
+                    if self.monologue_parts(&code[start - 1]) > 1 {
+                        return self.error(
+                            code[start - 1].span.start,
+                            "monologue mode say statements cannot have an id clause",
+                        );
+                    }
                     index += 1;
                     if !code.get(index).is_some_and(|token| self.name(token)) {
                         return self

@@ -233,83 +233,157 @@ impl Parser<'_> {
         }
     }
 
-    pub(super) fn validate_parameters(&self, span: &Span) -> Result<(), Diagnostic> {
-        let source = format!(
-            "def __renpyfmt__{}:\n    pass\n",
-            &self.source[span.clone()]
-        );
-        let parsed = ruff_python_parser::parse_module(&source).map_err(|error| {
-            Diagnostic::at(
-                self.source,
-                span.start,
-                format!("invalid label parameters: {error}"),
+    fn signature_parts(&self, span: &Span) -> Result<Vec<Vec<Token>>, Diagnostic> {
+        let mut code = crate::lexer::lex(&self.source[span.clone()])?;
+        for token in &mut code {
+            token.span = token.span.start + span.start..token.span.end + span.start;
+        }
+        code.retain(|token| {
+            !matches!(
+                token.kind,
+                TokenKind::Whitespace
+                    | TokenKind::Newline
+                    | TokenKind::Continuation
+                    | TokenKind::Comment
             )
-        })?;
-        let [ruff_python_ast::Stmt::FunctionDef(function)] = parsed.syntax().body.as_slice() else {
-            return self.error(span.start, "expected a parameter list");
-        };
-        if function
-            .parameters
-            .iter_non_variadic_params()
-            .any(|parameter| parameter.parameter.annotation.is_some())
-            || function
-                .parameters
-                .vararg
-                .as_ref()
-                .is_some_and(|parameter| parameter.annotation.is_some())
-            || function
-                .parameters
-                .kwarg
-                .as_ref()
-                .is_some_and(|parameter| parameter.annotation.is_some())
-        {
+        });
+        if code.len() < 2 || self.text(&code[0]) != "(" || self.group_end(&code, 0)? != code.len() {
+            return self.error(span.start, "expected one parenthesized signature");
+        }
+        let mut parts = vec![Vec::new()];
+        let mut depth = 0usize;
+        for token in &code[1..code.len() - 1] {
+            match self.text(token) {
+                "(" | "[" | "{" => depth += 1,
+                ")" | "]" | "}" => depth -= 1,
+                "," if depth == 0 => {
+                    parts.push(Vec::new());
+                    continue;
+                }
+                _ => {}
+            }
+            parts.last_mut().unwrap().push(token.clone());
+        }
+        if parts.last().is_some_and(Vec::is_empty) {
+            parts.pop();
+        }
+        if parts.iter().any(Vec::is_empty) {
+            return self.error(span.start, "empty signature entry");
+        }
+        Ok(parts)
+    }
+
+    pub(super) fn validate_parameters(&self, span: &Span) -> Result<(), Diagnostic> {
+        let parts = self.signature_parts(span)?;
+        let mut names = std::collections::HashSet::new();
+        let mut slash = false;
+        let mut star = false;
+        let mut default = false;
+        let mut missing_keyword = false;
+        for (index, part) in parts.iter().enumerate() {
+            if part.len() == 1 && self.text(&part[0]) == "/" {
+                if slash || star || names.is_empty() {
+                    return self.error(part[0].span.start, "invalid positional-only separator");
+                }
+                slash = true;
+                continue;
+            }
+            let stars = part
+                .iter()
+                .take_while(|token| self.text(token) == "*")
+                .count();
+            if stars > 2 {
+                return self.error(part[0].span.start, "invalid parameter stars");
+            }
+            if stars > 0 {
+                if stars == 1 && star {
+                    return self.error(part[0].span.start, "* may appear only once");
+                }
+                if stars == 2 && index + 1 != parts.len() {
+                    return self.error(part[0].span.start, "**kwargs must be the final parameter");
+                }
+                star = true;
+                default = false;
+                if stars == 1 && part.len() == 1 {
+                    missing_keyword = true;
+                    continue;
+                }
+                if part.len() != stars + 1 {
+                    return self.error(
+                        part[0].span.start,
+                        "variadic parameters cannot have defaults or annotations",
+                    );
+                }
+            } else {
+                missing_keyword = false;
+            }
+            let Some(name) = part.get(stars).filter(|token| self.name(token)) else {
+                return self.error(part[0].span.start, "expected parameter name");
+            };
+            if !names.insert(self.text(name)) {
+                return self.error(name.span.start, "duplicate parameter name");
+            }
+            if stars > 0 {
+                continue;
+            }
+            if part.len() > 1 {
+                if self.text(&part[1]) != "=" {
+                    return self.error(
+                        part[1].span.start,
+                        "expected parameter default, annotations are not supported",
+                    );
+                }
+                let value = self.code_span(&part[2..])?;
+                self.validate_expression(&value)?;
+                default = true;
+            } else if default && !star {
+                return self.error(name.span.start, "non-default parameter follows a default");
+            }
+        }
+        if missing_keyword {
             return self.error(
                 span.start,
-                "Ren'Py label parameters do not support annotations",
+                "a bare * must be followed by a keyword-only parameter",
             );
-        }
-        let mut names = std::collections::HashSet::new();
-        for parameter in function
-            .parameters
-            .iter_non_variadic_params()
-            .map(|parameter| &parameter.parameter)
-            .chain(
-                function
-                    .parameters
-                    .vararg
-                    .iter()
-                    .map(|parameter| parameter.as_ref()),
-            )
-            .chain(
-                function
-                    .parameters
-                    .kwarg
-                    .iter()
-                    .map(|parameter| parameter.as_ref()),
-            )
-        {
-            if !names.insert(parameter.name.as_str()) {
-                return self.error(span.start, "duplicate label parameter");
-            }
         }
         Ok(())
     }
 
     pub(super) fn validate_arguments(&self, span: &Span) -> Result<(), Diagnostic> {
-        if !self.source[span.clone()].starts_with('(') || !self.source[span.clone()].ends_with(')')
-        {
-            return self.error(span.start, "expected parenthesized arguments");
-        }
-        let source = format!("__renpyfmt__{}", &self.source[span.clone()]);
-        let parsed = ruff_python_parser::parse_expression(&source).map_err(|error| {
-            Diagnostic::at(
-                self.source,
-                span.start,
-                format!("invalid call arguments: {error}"),
-            )
-        })?;
-        if !matches!(&*parsed.syntax().body, ruff_python_ast::Expr::Call(_)) {
-            return self.error(span.start, "expected call arguments");
+        let parts = self.signature_parts(span)?;
+        let mut keyword = false;
+        let mut names = std::collections::HashSet::new();
+        for part in parts {
+            let stars = part
+                .iter()
+                .take_while(|token| self.text(token) == "*")
+                .count();
+            if stars > 2 {
+                return self.error(part[0].span.start, "invalid starred argument");
+            }
+            let value_start = if stars > 0 {
+                stars
+            } else if part.len() > 1
+                && self.word(&part[0])
+                && self.text(&part[1]) == "="
+                && part.get(2).is_none_or(|token| self.text(token) != "=")
+            {
+                if !names.insert(self.text(&part[0])) {
+                    return self.error(part[0].span.start, "repeated keyword argument");
+                }
+                keyword = true;
+                2
+            } else {
+                if keyword {
+                    return self.error(
+                        part[0].span.start,
+                        "positional argument follows keyword argument",
+                    );
+                }
+                0
+            };
+            let value = self.code_span(&part[value_start..])?;
+            self.validate_expression(&value)?;
         }
         Ok(())
     }
@@ -384,6 +458,22 @@ impl Parser<'_> {
         None
     }
 
+    fn empty_dialogue_literal(&self, token: &Token) -> bool {
+        let text = self
+            .text(token)
+            .strip_prefix('r')
+            .unwrap_or(self.text(token));
+        if text.len() < 2 {
+            return false;
+        }
+        let body = &text[1..text.len() - 1];
+        if self.text(token).starts_with('r') {
+            body.is_empty()
+        } else {
+            body.chars().all(|ch| ch == ' ' || ch == '\n' || ch == '\r')
+        }
+    }
+
     fn menu_body(&mut self, parent_indent: usize) -> Result<Vec<MenuEntry>, Diagnostic> {
         let indent = self.lines[self.index..]
             .iter()
@@ -425,14 +515,29 @@ impl Parser<'_> {
                 self.index += 1;
                 continue;
             }
-            if code[0].kind != TokenKind::String {
+            let say_caption = self.say(code).ok().filter(|say| {
+                matches!(
+                    say,
+                    StatementKind::Say {
+                        speaker: Some(_),
+                        ..
+                    }
+                )
+            });
+            if let Some(say) = say_caption {
                 if has_say || has_caption {
                     return self.error(
                         line.span.start,
                         "only one say caption may exist, without string captions",
                     );
                 }
-                let say = self.say(code)?;
+                if let StatementKind::Say { literal, .. } = &say {
+                    let token = code.iter().find(|token| token.span == *literal).unwrap();
+                    if self.monologue_parts(token) > 1 {
+                        return self
+                            .error(token.span.start, "monologue mode cannot be used in a menu");
+                    }
+                }
                 has_say = true;
                 entries.push(MenuEntry::Caption {
                     say: Box::new(say),
@@ -441,15 +546,31 @@ impl Parser<'_> {
                 self.index += 1;
                 continue;
             }
+            if code[0].kind != TokenKind::String {
+                return self.error(line.span.start, "expected menu caption or choice");
+            }
             self.validate_dialogue_literal(&code[0])?;
+            let literal = self
+                .text(&code[0])
+                .strip_prefix('r')
+                .unwrap_or(self.text(&code[0]));
+            if literal.starts_with("\"\"\"")
+                || literal.starts_with("'''")
+                || literal.starts_with("```")
+            {
+                return self.error(
+                    code[0].span.start,
+                    "menu choices and narrator captions require a single-quoted string",
+                );
+            }
             if code.len() == 1 {
-                if has_say && self.text(&code[0]).len() > 2 {
+                if has_say && !self.empty_dialogue_literal(&code[0]) {
                     return self.error(
                         line.span.start,
                         "captions and say menuitems may not coexist",
                     );
                 }
-                has_caption = true;
+                has_caption |= !self.empty_dialogue_literal(&code[0]);
                 entries.push(MenuEntry::Caption {
                     say: Box::new(StatementKind::Say {
                         speaker: None,
