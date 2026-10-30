@@ -127,6 +127,7 @@ pub(super) struct Parser<'a> {
 impl Parser<'_> {
     pub(super) fn items(&mut self, indent: usize) -> Result<Vec<Item>, Diagnostic> {
         let monologue_delimiter = self.monologue_delimiter;
+        let has_global_label = self.has_global_label;
         let mut items = Vec::new();
         while let Some(line) = self.lines.get(self.index) {
             if line.code.is_empty() {
@@ -176,6 +177,7 @@ impl Parser<'_> {
             items.push(Item::Statement(statement));
         }
         self.monologue_delimiter = monologue_delimiter;
+        self.has_global_label = has_global_label;
         Ok(items)
     }
 

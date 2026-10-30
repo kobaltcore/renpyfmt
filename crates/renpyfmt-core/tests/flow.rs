@@ -136,3 +136,11 @@ fn menu_speaker_expressions_and_single_literal_choices_follow_reference() {
         assert!(parse(source).is_err(), "accepted {source:?}");
     }
 }
+
+#[test]
+fn nested_label_scope_does_not_escape_its_block_lexer() {
+    assert_invariants(
+        "if ready:\n    label nested:\n        jump .local\n    label .local:\n        pass\n",
+    );
+    assert!(parse("if ready:\n    label nested:\n        pass\njump .orphan\n").is_err());
+}
