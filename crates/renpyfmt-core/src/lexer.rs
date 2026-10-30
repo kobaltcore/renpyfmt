@@ -14,9 +14,9 @@ pub fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
                 pos += ch.len_utf8();
                 TokenKind::Whitespace
             }
-            ' ' | '\x0c' => {
+            ' ' => {
                 pos += 1;
-                while matches!(bytes.get(pos), Some(b' ' | b'\x0c')) {
+                while matches!(bytes.get(pos), Some(b' ')) {
                     pos += 1;
                 }
                 TokenKind::Whitespace
@@ -46,6 +46,13 @@ pub fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
                 pos = string_end(source, pos)?;
                 TokenKind::String
             }
+            _ if ch.is_ascii_control() => {
+                return Err(Diagnostic::at(
+                    source,
+                    pos,
+                    "ASCII control characters are not allowed in Ren'Py scripts",
+                ));
+            }
             _ if is_word_start(ch) => {
                 pos += ch.len_utf8();
                 while pos < source.len() {
@@ -60,7 +67,17 @@ pub fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
                 let word = &source[start..pos];
                 if matches!(
                     word,
-                    "r" | "u"
+                    "t" | "T"
+                        | "tr"
+                        | "tR"
+                        | "Tr"
+                        | "TR"
+                        | "rt"
+                        | "rT"
+                        | "Rt"
+                        | "RT"
+                        | "r"
+                        | "u"
                         | "b"
                         | "f"
                         | "R"
@@ -85,7 +102,11 @@ pub fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
                         | "RF"
                 ) && matches!(bytes.get(pos), Some(b'\'' | b'"' | b'`'))
                 {
-                    pos = string_end(source, pos)?;
+                    pos = if word.contains(['f', 'F', 't', 'T']) && bytes[pos] != b'`' {
+                        interpolated_string_end(source, start)?
+                    } else {
+                        string_end(source, pos)?
+                    };
                     TokenKind::String
                 } else {
                     TokenKind::Word
@@ -105,10 +126,10 @@ pub fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
 }
 
 pub(crate) fn is_word_start(ch: char) -> bool {
-    ch.is_ascii_alphabetic() || ch == '_' || ('\u{a0}'..='\u{fffd}').contains(&ch)
+    ch == '_' || unicode_ident::is_xid_start(ch)
 }
 pub(crate) fn is_word_continue(ch: char) -> bool {
-    is_word_start(ch) || ch.is_ascii_digit()
+    unicode_ident::is_xid_continue(ch)
 }
 
 fn newline_end(bytes: &[u8], pos: usize) -> usize {
@@ -142,4 +163,32 @@ fn string_end(source: &str, start: usize) -> Result<usize, Diagnostic> {
         pos += source[pos..].chars().next().unwrap().len_utf8();
     }
     Err(Diagnostic::at(source, start, "unterminated string literal"))
+}
+
+// Ruff owns Python interpolation syntax, including nested literals, comments,
+// and same-quote expressions. Treat the complete result as one opaque token.
+fn interpolated_string_end(source: &str, start: usize) -> Result<usize, Diagnostic> {
+    use ruff_python_ast::token::TokenKind as PythonToken;
+    let mut lexer =
+        ruff_python_parser::lexer::lex(&source[start..], ruff_python_parser::Mode::Expression);
+    let mut depth = 0;
+    loop {
+        match lexer.next_token() {
+            PythonToken::FStringStart | PythonToken::TStringStart => depth += 1,
+            PythonToken::FStringEnd | PythonToken::TStringEnd => {
+                depth -= 1;
+                if depth == 0 {
+                    return Ok(start + usize::from(lexer.current_range().end()));
+                }
+            }
+            PythonToken::EndOfFile | PythonToken::Unknown => {
+                return Err(Diagnostic::at(
+                    source,
+                    start,
+                    "invalid or unterminated Python interpolated string",
+                ));
+            }
+            _ => {}
+        }
+    }
 }

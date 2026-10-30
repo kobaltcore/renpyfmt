@@ -11,8 +11,25 @@ pub struct Diagnostic {
 impl Diagnostic {
     pub(crate) fn at(source: &str, offset: usize, message: impl Into<String>) -> Self {
         let prefix = &source[..offset];
-        let line = prefix.bytes().filter(|byte| *byte == b'\n').count() + 1;
-        let column = prefix.rsplit('\n').next().unwrap_or("").chars().count() + 1;
+        let mut line = 1;
+        let mut column = 1;
+        let mut previous_cr = false;
+        for ch in prefix.chars() {
+            match ch {
+                '\r' => {
+                    line += 1;
+                    column = 1;
+                }
+                '\n' => {
+                    if !previous_cr {
+                        line += 1;
+                    }
+                    column = 1;
+                }
+                _ => column += 1,
+            }
+            previous_cr = ch == '\r';
+        }
         Self {
             message: message.into(),
             line,

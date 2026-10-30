@@ -11,3 +11,5 @@ publish.workspace = true
 
 [dependencies]
 ruff_python_parser.workspace = true
+ruff_python_ast.workspace = true
+unicode-ident.workspace = true

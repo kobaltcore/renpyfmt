@@ -128,3 +128,78 @@ fn reports_unicode_character_location() {
     assert_eq!(error.line, 3);
     assert!(error.column >= 10);
 }
+
+#[test]
+fn rejects_ascii_controls_outside_opaque_source_regions() {
+    for source in [
+        "\x0cpass\n",
+        "define\x0cx = 1\n",
+        "pass\x00\n",
+        "\x7fpass\n",
+    ] {
+        assert!(parse(source).is_err(), "accepted {source:?}");
+    }
+    // Literal contents and comment spelling remain opaque and lossless.
+    parse("# comment\x0c\n\"literal\x0c\"\n").unwrap();
+}
+
+#[test]
+fn python_interpolated_strings_keep_their_complete_source_ranges() {
+    for source in [
+        "define x = f\"{\"#\"}\"\n",
+        "define x = f\"{\"[\"}\"\n",
+        "define x = f\"{\"}\"}\"\n",
+        "define x = f\"{f\"{\"#\"}\"}\"\n",
+        "define x = f\"\"\"{\n    \"#\" # expression comment\n}\"\"\"\n",
+        "return rf\"{\"\\n\"}\"\n",
+    ] {
+        let document = parse(source).unwrap();
+        assert_eq!(
+            document
+                .tokens
+                .iter()
+                .filter(|token| token.kind == TokenKind::String)
+                .count(),
+            1
+        );
+        assert_eq!(renpyfmt_core::format(source).unwrap(), source);
+    }
+    for source in ["define x = f\"{\n", "return f\"{1\"\n"] {
+        assert!(parse(source).is_err());
+    }
+}
+
+#[test]
+fn identifiers_follow_python_unicode_identifier_rules() {
+    for name in ["€", "\u{a0}", "©", "🙂", "x€", "1name"] {
+        for source in [
+            format!("label {name}:\n"),
+            format!("define {name} = 1\n"),
+            format!("{name} \"Hello\"\n"),
+        ] {
+            assert!(parse(&source).is_err(), "accepted {source:?}");
+        }
+    }
+    for name in ["𐐀name", "名前", "a\u{301}", "__private", "_alone"] {
+        for source in [
+            format!("label {name}:\n"),
+            format!("define {name} = 1\n"),
+            format!("{name} \"Hello\"\n"),
+        ] {
+            parse(&source).unwrap();
+            assert_eq!(renpyfmt_core::format(&source).unwrap(), source);
+        }
+    }
+    // Declaration word() accepts Ren'Py keywords; label/speaker name() does not.
+    parse("define with = 1\n").unwrap();
+    assert!(parse("label with:\n").is_err());
+}
+
+#[test]
+fn diagnostic_locations_handle_cr_lf_and_crlf() {
+    for newline in ["\n", "\r", "\r\n"] {
+        let error = parse(&format!("label start:{newline}  return 名 +{newline}")).unwrap_err();
+        assert_eq!(error.line, 2, "{newline:?}: {error}");
+        assert_eq!(error.column, 13, "{newline:?}: {error}");
+    }
+}

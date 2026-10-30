@@ -600,7 +600,9 @@ dependencies = [
 name = "renpyfmt-core"
 version = "0.2.0"
 dependencies = [
+ "ruff_python_ast",
  "ruff_python_parser",
+ "unicode-ident",
 ]
 
 [[package]]
