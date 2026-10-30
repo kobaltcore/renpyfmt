@@ -96,6 +96,9 @@ impl Parser<'_> {
                             self.index += 1;
                             child
                         };
+                        if !inline_init_child(self.source, &child.kind) {
+                            return self.error(child_line.code[0].span.start, "init expects a single statement; use an init block for this statement");
+                        }
                         let prefix = line.code[0].span.start..line.code[child_start - 1].span.end;
                         InitStatement::Inline {
                             prefix,
@@ -118,6 +121,11 @@ impl Parser<'_> {
                                 "rpy monologue expects none, single, or double",
                             );
                         }
+                        self.monologue_delimiter = match self.text(&line.code[2]) {
+                            "none" => "",
+                            "single" => "\n",
+                            _ => "\n\n",
+                        };
                     }
                     "python" => {
                         let mut expect_name = true;
@@ -644,4 +652,40 @@ fn style_property(name: &str) -> bool {
                 .any(|property| property == base)
         })
     })
+}
+
+// The inline form accepts one reference parser node. Constructs expanded to
+// multiple statements by Ren'Py require an explicit init block instead.
+fn inline_init_child(source: &str, statement: &StatementKind) -> bool {
+    use crate::syntax::flow::FlowStatement;
+    use crate::syntax::media::MediaStatement;
+    match statement {
+        StatementKind::Init(
+            InitStatement::Offset { .. }
+            | InitStatement::Directive { .. }
+            | InitStatement::TranslationStrings { .. },
+        ) => false,
+        StatementKind::Init(InitStatement::Block { header, .. }) => {
+            !source[header.clone()].starts_with("translate")
+        }
+        StatementKind::Init(
+            InitStatement::Style { prefix, .. } | InitStatement::Python { header: prefix, .. },
+        ) => !source[prefix.clone()].starts_with("translate"),
+        StatementKind::Flow(FlowStatement::Call { .. } | FlowStatement::Menu { .. }) => false,
+        StatementKind::Flow(FlowStatement::Conditional { branches }) => {
+            branches.first().is_none_or(|branch| branch.keyword != "IF")
+        }
+        StatementKind::Media(MediaStatement::Display {
+            transition: Some(_),
+            ..
+        }) => false,
+        StatementKind::Say { literal, .. } => {
+            let literal = &source[literal.clone()];
+            literal.starts_with('r')
+                || !(literal.starts_with("\"\"\"")
+                    || literal.starts_with("'''")
+                    || literal.starts_with("```"))
+        }
+        _ => true,
+    }
 }
