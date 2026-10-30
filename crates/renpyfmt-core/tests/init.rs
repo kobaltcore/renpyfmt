@@ -41,6 +41,9 @@ fn python_suites_preserve_literal_values_comments_and_continuations() {
 fn styles_validate_property_metadata_and_preserve_clause_order() {
     let source = "style menu_button is button clear take base del hover_color variant \"small\" xalign 0.5:\n  # body\n  hover_background None selected_hover_color \"#fff\"\n  properties {\"size\": 20}\ntranslate japanese style menu_button:\n  font \"jp.ttf\" # font\n";
     assert_invariants(source);
+    assert_invariants(
+        "style bare\nstyle inline size 20 # inline\nstyle block:\n  size 20\n# next\nlabel next:\n  pass\n",
+    );
 }
 
 #[test]
@@ -65,6 +68,7 @@ fn invalid_python_styles_and_translations_reject_before_output() {
         "init init offset = 5\n",
         "init rpy monologue single\n",
         "init translate german strings:\n    old \"a\"\n    new \"b\"\n",
+        "init translate german greeting:\n    \"Hello\"\n",
         "init \"\"\"Monologue\"\"\"\n",
         "style x:\n",
         "style x imaginary_property 1\n",
@@ -99,4 +103,18 @@ fn python_diagnostics_refer_to_original_suite_positions() {
     let error = parse("$ value = @\n").unwrap_err();
     assert_eq!(error.line, 1);
     assert!(error.column >= 10);
+}
+
+#[test]
+fn python_suite_boundaries_preserve_blank_lines_and_final_unterminated_line() {
+    for newline in ["\n", "\r\n", "\r"] {
+        let source = format!(
+            "python:{newline}  first = 1{newline}  {newline}  # suite end{newline}# outside{newline}label next:{newline}  pass{newline}"
+        );
+        let output = assert_invariants(&source);
+        assert!(output.contains(&format!("first = 1{newline}{newline}")));
+        assert!(output.contains("# outside\nlabel next:"));
+        let source = format!("python:{newline}  value = 1");
+        assert_eq!(assert_invariants(&source), "python:\n    value = 1\n");
+    }
 }

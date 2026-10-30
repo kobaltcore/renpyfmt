@@ -232,7 +232,11 @@ fn init_snapshot(source: &str, value: &renpyfmt_core::syntax::init::InitStatemen
         InitStatement::Python { header, suite } => vec![format!(
             "python:{}:{}",
             text(header),
-            suite.source_at_indent(source, 0)
+            // Final newlines separate the suite from the following script
+            // item. They are layout, unlike newlines inside literal tokens.
+            suite
+                .source_at_indent(source, 0)
+                .trim_end_matches(['\r', '\n'])
         )],
         InitStatement::PythonLine { code } => vec![format!("python-line:{}", text(code))],
         InitStatement::Directive { tail } => vec![format!("rpy:{}", text(tail))],

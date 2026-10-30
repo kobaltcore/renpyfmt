@@ -63,10 +63,11 @@ pub(super) fn render(
         InitStatement::Python { header, suite } => {
             line(source, text(header), comment, depth, layout);
             let output = suite.source_at_indent(source, (depth + 1) * 4);
-            layout.raw(&output);
-            if !output.ends_with(['\n', '\r']) {
-                layout.raw("\n");
-            }
+            // The final suite newline is a script boundary. Normalize it so
+            // a CR followed by the printer's LF cannot accidentally collapse
+            // a requested blank line into a single CRLF on the first pass.
+            layout.raw(output.trim_end_matches(['\r', '\n']));
+            layout.raw("\n");
         }
         InitStatement::PythonLine { code } => {
             line(source, &format!("$ {}", text(code)), comment, depth, layout)
