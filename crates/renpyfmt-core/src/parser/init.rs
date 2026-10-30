@@ -400,7 +400,17 @@ impl Parser<'_> {
             indent,
             literals,
         };
-        self.validate_python(&suite.source_at_indent(self.source, 0), start)?;
+        // A wrapper gives Ruff a Python suite while retaining original byte
+        // offsets and literal indentation for accurate source diagnostics.
+        let wrapper = "if True:\n";
+        let python = format!("{wrapper}{}", &self.source[suite.span.clone()]);
+        ruff_python_parser::parse_module(&python).map_err(|error| {
+            Diagnostic::at(
+                self.source,
+                start + usize::from(error.location.start()).saturating_sub(wrapper.len()),
+                format!("invalid Python source: {error}"),
+            )
+        })?;
         self.index = end;
         Ok(InitStatement::Python {
             header: line.span.clone(),
@@ -414,7 +424,7 @@ impl Parser<'_> {
             .map_err(|error| {
                 Diagnostic::at(
                     self.source,
-                    offset,
+                    offset + usize::from(error.location.start()),
                     format!("invalid Python source: {error}"),
                 )
             })

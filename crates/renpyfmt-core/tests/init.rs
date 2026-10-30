@@ -9,6 +9,7 @@ fn declarations_preserve_priorities_store_targets_and_index_operators() {
     let output = assert_invariants(source);
     assert!(output.contains("define -10 persistent.name[\"key\"] += (1 + 2)  # note"));
     assert!(output.contains("default +20 persistent.ready = True"));
+    assert_invariants("define matrix[1, 3] = 5\n");
 }
 
 #[test]
@@ -84,4 +85,18 @@ fn invalid_python_styles_and_translations_reject_before_output() {
         assert!(parse(source).is_err(), "accepted {source:?}");
         assert!(format(source).is_err(), "formatted {source:?}");
     }
+}
+
+#[test]
+fn python_diagnostics_refer_to_original_suite_positions() {
+    let source = "label start:\n  python:\n    # retained\n    value = 1\n    other = )\n";
+    let error = parse(source).unwrap_err();
+    assert_eq!(error.line, 5);
+    let source = "python:\n  first = 1\n  second = @\n";
+    let error = parse(source).unwrap_err();
+    assert_eq!(error.line, 3);
+    assert!(error.column >= 10);
+    let error = parse("$ value = @\n").unwrap_err();
+    assert_eq!(error.line, 1);
+    assert!(error.column >= 10);
 }
