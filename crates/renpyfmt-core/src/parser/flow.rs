@@ -71,24 +71,25 @@ impl Parser<'_> {
                 if self.text(code.last().unwrap()) != ":" {
                     return self.error(line.span.start, "expected ':' after label header");
                 }
-                let mut end = code.len() - 1;
-                let hide = end > 1 && self.text(&code[end - 1]) == "hide";
-                if hide {
-                    end -= 1;
-                }
-                let parameter_start = code[1..end]
-                    .iter()
-                    .position(|token| self.text(token) == "(")
-                    .map(|i| i + 1);
-                let name_end = parameter_start.unwrap_or(end);
-                let name = self.label_name(&code[1..name_end])?;
-                let parameters = if let Some(start) = parameter_start {
-                    let span = code[start].span.start..code[end - 1].span.end;
+                let end = code.len() - 1;
+                let mut index = self.label_target_end(code, 1)?;
+                let name = self.label_name(&code[1..index])?;
+                let parameters = if code.get(index).is_some_and(|token| self.text(token) == "(") {
+                    let next = self.group_end(code, index)?;
+                    let span = code[index].span.start..code[next - 1].span.end;
                     self.validate_parameters(&span)?;
+                    index = next;
                     Some(span)
                 } else {
                     None
                 };
+                let hide = code
+                    .get(index)
+                    .is_some_and(|token| self.text(token) == "hide");
+                index += usize::from(hide);
+                if index != end {
+                    return self.error(line.span.start, "unexpected text after label header");
+                }
                 if !self.source[name.clone()].starts_with('.') {
                     self.has_global_label = true;
                 }
@@ -402,45 +403,65 @@ impl Parser<'_> {
         Ok(())
     }
 
-    fn validate_call(&self, code: &[Token]) -> Result<(), Diagnostic> {
-        let mut end = code.len();
-        if let Some(from) = self.top_level_keyword(code, "from") {
-            self.label_name(&code[from + 1..])?;
-            end = from;
+    fn label_target_end(&self, code: &[Token], start: usize) -> Result<usize, Diagnostic> {
+        let mut index = start;
+        if code.get(index).is_some_and(|token| self.text(token) == ".") {
+            index += 1;
+        } else {
+            if !code.get(index).is_some_and(|token| self.name(token)) {
+                return self.error(
+                    code.get(index)
+                        .map_or(self.source.len(), |token| token.span.start),
+                    "expected label name",
+                );
+            }
+            index += 1;
+            if !code.get(index).is_some_and(|token| self.text(token) == ".") {
+                return Ok(index);
+            }
+            index += 1;
         }
+        if !code.get(index).is_some_and(|token| self.name(token)) {
+            return self.error(
+                code.get(index)
+                    .map_or(self.source.len(), |token| token.span.start),
+                "expected local label name",
+            );
+        }
+        Ok(index + 1)
+    }
+
+    fn validate_call(&self, code: &[Token]) -> Result<(), Diagnostic> {
         let expression = code
             .get(1)
             .is_some_and(|token| self.text(token) == "expression");
-        let start = if expression { 2 } else { 1 };
-        if start >= end {
-            return self.error(code[0].span.end, "expected call target");
-        }
-        let mut arguments = None;
-        let mut target_end = end;
-        if expression {
-            if let Some(pass) = self.top_level_keyword(&code[..end], "pass") {
-                target_end = pass;
-                if pass + 1 < end {
-                    arguments = Some(self.code_span(&code[pass + 1..end])?);
-                }
-            }
-            self.validate_simple_expression(&code[start..target_end])?;
+        let mut index = if expression {
+            media::simple_expression_end(self, code, 2, true)?
         } else {
-            if let Some(index) = code[start..end]
-                .iter()
-                .position(|token| self.text(token) == "(" || self.text(token) == "pass")
-            {
-                target_end = start + index;
-                let argument_start =
-                    target_end + usize::from(self.text(&code[target_end]) == "pass");
-                if argument_start < end {
-                    arguments = Some(self.code_span(&code[argument_start..end])?);
-                }
-            }
-            self.label_name(&code[start..target_end])?;
+            let end = self.label_target_end(code, 1)?;
+            self.label_name(&code[1..end])?;
+            end
+        };
+        if code
+            .get(index)
+            .is_some_and(|token| self.text(token) == "pass")
+        {
+            index += 1;
         }
-        if let Some(arguments) = arguments {
-            self.validate_arguments(&arguments)?;
+        if code.get(index).is_some_and(|token| self.text(token) == "(") {
+            let end = self.group_end(code, index)?;
+            self.validate_arguments(&(code[index].span.start..code[end - 1].span.end))?;
+            index = end;
+        }
+        if code
+            .get(index)
+            .is_some_and(|token| self.text(token) == "from")
+        {
+            self.label_name(&code[index + 1..])?;
+            return Ok(());
+        }
+        if index != code.len() {
+            return self.error(code[index].span.start, "unexpected text after call");
         }
         Ok(())
     }
@@ -466,12 +487,8 @@ impl Parser<'_> {
         if text.len() < 2 {
             return false;
         }
-        let body = &text[1..text.len() - 1];
-        if self.text(token).starts_with('r') {
-            body.is_empty()
-        } else {
-            body.chars().all(|ch| ch == ' ' || ch == '\n' || ch == '\r')
-        }
+        // Ren'Py collapses whitespace to a space; it does not strip it.
+        text.len() == 2
     }
 
     fn menu_body(&mut self, parent_indent: usize) -> Result<Vec<MenuEntry>, Diagnostic> {

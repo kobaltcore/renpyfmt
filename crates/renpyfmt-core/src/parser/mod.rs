@@ -248,6 +248,24 @@ impl Parser<'_> {
                 "expected whitespace before dialogue literal",
             );
         }
+        // The reference word scanner consumes the entire potential identifier
+        // before checking isidentifier(). A split invalid suffix cannot become
+        // an adjacent image attribute (x€ is not speaker x plus attribute €).
+        if code[speaker_end - 1].kind == TokenKind::Word
+            && code.get(speaker_end).is_some_and(|next| {
+                next.span.start == code[speaker_end - 1].span.end
+                    && self.text(next).chars().next().is_some_and(|ch| {
+                        ch.is_ascii_alphanumeric()
+                            || ch == '_'
+                            || ('\u{a0}'..='\u{fffd}').contains(&ch)
+                    })
+            })
+        {
+            return self.error(
+                code[speaker_end].span.start,
+                "invalid dialogue speaker name",
+            );
+        }
         let at = (speaker_end..literal_index).find(|index| self.text(&code[*index]) == "@");
         let attributes_end = at.unwrap_or(literal_index);
         self.validate_say_attributes(&code[speaker_end..attributes_end])?;
@@ -295,6 +313,12 @@ impl Parser<'_> {
     }
 
     fn validate_say_attributes(&self, code: &[Token]) -> Result<(), Diagnostic> {
+        let valid_char = |ch: char| {
+            ch.is_ascii_alphanumeric()
+                || ch == '_'
+                || ch == '-'
+                || ('\u{a0}'..='\u{fffd}').contains(&ch)
+        };
         let mut index = 0;
         while index < code.len() {
             if self.text(&code[index]) == "-" {
@@ -306,9 +330,20 @@ impl Parser<'_> {
                     "expected attribute after '-'",
                 );
             };
-            let text = self.text(token);
+            let start = token.span.start;
+            let mut end = token.span.end;
+            if !self.text(token).chars().all(valid_char) {
+                return self.error(start, "invalid dialogue attribute");
+            }
+            index += 1;
+            while code.get(index).is_some_and(|token| {
+                token.span.start == end && self.text(token).chars().all(valid_char)
+            }) {
+                end = code[index].span.end;
+                index += 1;
+            }
             if matches!(
-                text,
+                &self.source[start..end],
                 "as" | "if"
                     | "in"
                     | "return"
@@ -319,13 +354,9 @@ impl Parser<'_> {
                     | "onlayer"
                     | "zorder"
                     | "transform"
-            ) || !text
-                .chars()
-                .all(|ch| ch == '_' || unicode_ident::is_xid_continue(ch))
-            {
-                return self.error(token.span.start, "invalid dialogue attribute");
+            ) {
+                return self.error(start, "invalid dialogue attribute");
             }
-            index += 1;
         }
         Ok(())
     }

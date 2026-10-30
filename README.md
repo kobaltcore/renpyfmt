@@ -1,21 +1,24 @@
 # renpyfmt
 
-A source-preserving formatter for basic Ren'Py story scripts.
+A source-preserving formatter for Ren'Py script.
 
 ## Supported syntax
 
-The MVP supports `define` and `default`, labels without parameters, narrator and
-named-speaker dialogue, `jump`, `return`, `pass`, and standalone/trailing comments.
-Python expressions are validated and retain their original spelling. Dialogue
-strings retain their quote style, escapes, interpolation, and contents.
+The formatter supports standard script flow and menus, full dialogue syntax,
+labels and calls with signatures/arguments, declarations and initialization,
+embedded Python, visual and audio statements, screen invocations, styles,
+translations, and script directives. See the [coverage checklist](docs/standard-script-coverage.md)
+for variants, reference pointers, and verification boundaries.
 
-Formatting normalizes statement spacing, block indentation to four spaces,
-blank-line separation, trailing whitespace, and the final newline. Formatting a
-file twice produces the same output.
+Python source is validated and retains its spelling; Python formatting is not
+implemented yet. Dialogue strings retain their quote style, escapes,
+interpolation, and contents. Formatting normalizes supported statement spacing,
+block indentation, blank-line separation, and the final newline. Whitespace inside
+opaque expressions, literals and Python suites is preserved where required.
 
-Unsupported or malformed syntax produces a diagnostic and leaves the file
-unchanged. Menus, conditionals, loops, parameterized labels, embedded Python
-statements/blocks, ATL, screens, and test language are not supported yet.
+Custom statements, ATL, screen definitions, layered images and test language are
+not supported yet. Unsupported or malformed syntax produces a diagnostic and
+leaves the entire file unchanged.
 
 ## Usage
 
@@ -37,7 +40,7 @@ With `-`, it reads stdin and writes formatted source to stdout instead.
 - `2`: invalid/unsupported syntax, usage error, or an I/O failure
 
 `--stdin-filename` is optional and provides the filename shown in diagnostics.
-The MVP accepts one input at a time and does not discover files or format Python
+The CLI accepts one input at a time and does not discover files or format Python
 files. There is no language server, editor extension, or release workflow.
 
 ## Workspace
@@ -56,10 +59,10 @@ one typed syntax tree. The Ren'Py reference implementation in `../renpy` defines
 accepted syntax and behavior; runtime transformations do not belong in the
 formatting representation.
 
-Build complete vertical slices before expanding coverage. Next layers are
-control flow and menus, Ruff-backed Python formatting, then ATL and screens.
-Keep each language modular and introduce shared layout capabilities only when
-implemented syntax needs them.
+Build complete vertical slices before expanding coverage. Next layers include
+custom statements, Ruff-backed Python formatting, ATL and screens. Keep each
+language modular and introduce shared layout capabilities only when implemented
+syntax needs them.
 
 ## Development
 

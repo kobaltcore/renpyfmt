@@ -169,7 +169,11 @@ fn identifiers_follow_python_unicode_identifier_rules() {
         ] {
             // Ren'Py permits an integer priority directly adjacent to the
             // declaration name (`define 1name` means priority 1, name `name`).
-            if name == "1name" && source.starts_with("define ") {
+            // In dialogue, float() consumes 1 and name becomes an image
+            // attribute: `1name "Hello"` is speaker 1, attribute name.
+            if name == "1name"
+                && (source.starts_with("define ") || source.ends_with(" \"Hello\"\n"))
+            {
                 parse(&source).unwrap();
             } else {
                 assert!(parse(&source).is_err(), "accepted {source:?}");

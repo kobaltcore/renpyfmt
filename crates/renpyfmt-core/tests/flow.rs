@@ -144,3 +144,40 @@ fn nested_label_scope_does_not_escape_its_block_lexer() {
     );
     assert!(parse("if ready:\n    label nested:\n        pass\njump .orphan\n").is_err());
 }
+
+#[test]
+fn label_and_call_clause_words_can_be_target_names() {
+    // Reference name() reserves only as/if/in/return/with/while. Clauses are
+    // recognized only after consuming the target, parameters, and arguments.
+    for source in [
+        "label hide:\n    call from\n    call pass\nlabel from:\n    return\nlabel pass:\n    return\n",
+        "label parent.hide:\n    call parent.from from parent.from\nlabel .hide:\n    call .pass pass (if=1) from .from\n",
+        "label hide() hide:\n    call expression target pass (if=1) from hide\n",
+        "call expression target.from_method()\n",
+    ] {
+        assert_invariants(source);
+    }
+}
+
+#[test]
+fn dialogue_attributes_follow_image_components_not_python_identifiers() {
+    // Unmodified reference image_name_component() accepts BMP nonidentifiers.
+    for source in [
+        "e € \"Hi\"\n",
+        "e happy\u{a0}sad \"Hi\"\n",
+        "e side-happy -old @ at-new \"Hi\"\n",
+    ] {
+        assert_invariants(source);
+    }
+    assert!(parse("e 😺 \"Hi\"\n").is_err());
+}
+
+#[test]
+fn whitespace_caption_is_nonempty_after_reference_string_decoding() {
+    for literal in ["\" \"", "\"\n\"", "r\" \"", "\"\\n\""] {
+        let source =
+            format!("menu:\n    {literal}\n    e \"Caption\"\n    \"Choice\":\n        pass\n");
+        assert!(parse(&source).is_err(), "accepted {source:?}");
+    }
+    assert_invariants("menu:\n    \"\"\n    e \"Caption\"\n    \"Choice\":\n        pass\n");
+}
