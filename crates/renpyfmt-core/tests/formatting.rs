@@ -119,12 +119,8 @@ fn empty_and_comment_only_sources_have_stable_output() {
 #[test]
 fn unsupported_syntax_is_an_error_instead_of_partial_output() {
     for source in [
-        "label start:\n    \"Valid first statement\"\n    with None\n",
-        "label start(*, flag=True):\n    pass\n",
         "screen test():\n    text \"Hello\"\n",
-        "label start:\n    if ready:\n        pass\n",
         "label start:\n    custom statement\n",
-        "label start:\n    e happy \"Attributes are not in this MVP\"\n",
     ] {
         assert!(format(source).is_err(), "unexpectedly accepted {source:?}");
     }
@@ -138,11 +134,9 @@ fn malformed_statements_and_unsupported_variants_reject_safely() {
         "define values = [1, 2\n",
         "  pass\n",
         "label start\n",
-        "jump expression target\n",
         "pass trailing\n",
         "define\n",
         "define store. = 1\n",
-        "define value[0] = 1\n",
         "default value += 1\n",
         "define value == 1\n",
         "define value + = 1\n",

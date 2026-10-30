@@ -8,6 +8,9 @@ pub(crate) struct Layout {
 }
 
 impl Layout {
+    pub(crate) fn raw(&mut self, text: &str) {
+        self.output.push_str(text);
+    }
     pub(crate) fn line(&mut self, depth: usize, text: &str) {
         for _ in 0..depth {
             self.output.push_str("    ");

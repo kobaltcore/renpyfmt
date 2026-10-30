@@ -34,9 +34,11 @@ fn literal_spelling_and_python_fragments_stay_opaque() {
     let Item::Statement(declaration) = &document.items[0] else {
         panic!()
     };
-    let StatementKind::Declaration {
-        target, expression, ..
-    } = &declaration.kind
+    let StatementKind::Init(renpyfmt_core::syntax::init::InitStatement::Declaration {
+        target,
+        expression,
+        ..
+    }) = &declaration.kind
     else {
         panic!()
     };
@@ -81,19 +83,7 @@ fn rejects_invalid_and_unsupported_inputs() {
         "define x = (1]\n",
         "define x =\n",
         "default x += 2\n",
-        "define x[0] = 2\n",
-        "define 5 x = 2\n",
-        "label start(flag=True):\n",
-        "label start hide:\n",
-        "jump expression target\n",
         "pass extra\n",
-        "if ready:\n    pass\n",
-        "scene black\n",
-        "with None\n",
-        "python:\n    x = 2\n",
-        "$ x = 2\n",
-        "e happy \"Hi\"\n",
-        "e \"Hi\" with dissolve\n",
         "screen test():\n    pass\n",
         "    pass\n",
         "label start:\n  pass\n    pass\n",
@@ -177,7 +167,13 @@ fn identifiers_follow_python_unicode_identifier_rules() {
             format!("define {name} = 1\n"),
             format!("{name} \"Hello\"\n"),
         ] {
-            assert!(parse(&source).is_err(), "accepted {source:?}");
+            // Ren'Py permits an integer priority directly adjacent to the
+            // declaration name (`define 1name` means priority 1, name `name`).
+            if name == "1name" && source.starts_with("define ") {
+                parse(&source).unwrap();
+            } else {
+                assert!(parse(&source).is_err(), "accepted {source:?}");
+            }
         }
     }
     for name in ["𐐀name", "名前", "a\u{301}", "__private", "_alone"] {

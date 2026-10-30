@@ -1,7 +1,11 @@
+mod flow;
+mod init;
+mod media;
+
 use crate::Diagnostic;
 use crate::layout::Layout;
 use crate::parser::parse;
-use crate::syntax::{DeclarationKind, Item, StatementKind};
+use crate::syntax::{Item, StatementKind};
 
 /// Formats a supported Ren'Py script without changing literal or Python spelling.
 ///
@@ -14,7 +18,7 @@ pub fn format(source: &str) -> Result<String, Diagnostic> {
     Ok(layout.finish())
 }
 
-fn format_items(source: &str, items: &[Item], depth: usize, layout: &mut Layout) {
+pub(super) fn format_items(source: &str, items: &[Item], depth: usize, layout: &mut Layout) {
     let mut previous_was_label = false;
     for (index, item) in items.iter().enumerate() {
         let follows_comment = index > 0 && matches!(&items[index - 1], Item::Comment(_));
@@ -42,34 +46,83 @@ fn format_items(source: &str, items: &[Item], depth: usize, layout: &mut Layout)
                 }
 
                 let mut text = match &statement.kind {
-                    StatementKind::Declaration {
-                        kind,
-                        target,
-                        operator,
-                        expression,
+                    StatementKind::Init(value) => {
+                        init::render(
+                            source,
+                            value,
+                            statement.trailing_comment.as_ref(),
+                            depth,
+                            layout,
+                        );
+                        previous_was_label = false;
+                        continue;
+                    }
+                    StatementKind::Label {
+                        name,
+                        parameters,
+                        hide,
+                        ..
                     } => {
-                        let keyword = match kind {
-                            DeclarationKind::Define => "define",
-                            DeclarationKind::Default => "default",
-                        };
                         format!(
-                            "{keyword} {} {} {}",
-                            &source[target.clone()],
-                            &source[operator.clone()],
-                            &source[expression.clone()]
+                            "label {}{}{}:",
+                            &source[name.clone()],
+                            parameters
+                                .as_ref()
+                                .map(|span| &source[span.clone()])
+                                .unwrap_or(""),
+                            if *hide { " hide" } else { "" }
                         )
                     }
-                    StatementKind::Label { name, .. } => {
-                        format!("label {}:", &source[name.clone()])
+                    StatementKind::Flow(flow) => {
+                        flow::render(
+                            source,
+                            flow,
+                            statement.trailing_comment.as_ref(),
+                            depth,
+                            layout,
+                        );
+                        previous_was_label = false;
+                        continue;
                     }
-                    StatementKind::Say { speaker, literal } => match speaker {
-                        Some(speaker) => {
-                            format!("{} {}", &source[speaker.clone()], &source[literal.clone()])
+                    StatementKind::Media(media) => media::render(source, media),
+                    StatementKind::Say {
+                        speaker,
+                        attributes,
+                        temporary_attributes,
+                        literal,
+                        suffix,
+                    } => {
+                        let mut text = match speaker {
+                            Some(speaker) => {
+                                format!("{} {}", &source[speaker.clone()], &source[literal.clone()])
+                            }
+                            None => source[literal.clone()].to_string(),
+                        };
+                        if let Some(speaker) = speaker {
+                            text = source[speaker.clone()].to_string();
+                            if let Some(attributes) = attributes {
+                                text.push(' ');
+                                text.push_str(&source[attributes.clone()]);
+                            }
+                            if let Some(temporary) = temporary_attributes {
+                                text.push(' ');
+                                text.push_str(&source[temporary.clone()]);
+                            }
+                            text.push(' ');
+                            text.push_str(&source[literal.clone()]);
                         }
-                        None => source[literal.clone()].to_string(),
-                    },
-                    StatementKind::Jump { target } => {
-                        format!("jump {}", &source[target.clone()])
+                        if let Some(suffix) = suffix {
+                            text.push(' ');
+                            text.push_str(&source[suffix.clone()]);
+                        }
+                        text
+                    }
+                    StatementKind::Jump { target, expression } => {
+                        format!(
+                            "jump {}{}",
+                            if *expression { "expression " } else { "" },
+                            &source[target.clone()]
+                        )
                     }
                     StatementKind::Return { expression } => match expression {
                         Some(expression) => format!("return {}", &source[expression.clone()]),

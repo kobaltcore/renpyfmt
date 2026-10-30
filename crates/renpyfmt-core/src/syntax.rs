@@ -1,4 +1,8 @@
-//! Source-preserving syntax for the supported script-language subset.
+//! Source-preserving syntax for Ren'Py source constructs.
+pub mod flow;
+pub mod init;
+pub mod media;
+
 use std::ops::Range;
 
 /// A UTF-8 byte range in the original source.
@@ -55,22 +59,25 @@ pub enum DeclarationKind {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StatementKind {
-    Declaration {
-        kind: DeclarationKind,
-        target: Span,
-        operator: Span,
-        expression: Span,
-    },
+    Init(init::InitStatement),
+    Flow(flow::FlowStatement),
+    Media(media::MediaStatement),
     Label {
         name: Span,
+        parameters: Option<Span>,
+        hide: bool,
         body: Vec<Item>,
     },
     Say {
         speaker: Option<Span>,
+        attributes: Option<Span>,
+        temporary_attributes: Option<Span>,
         literal: Span,
+        suffix: Option<Span>,
     },
     Jump {
         target: Span,
+        expression: bool,
     },
     Return {
         expression: Option<Span>,

@@ -1,9 +1,11 @@
 //! A source grammar, independent of Ren'Py runtime AST transformations.
+mod flow;
+mod init;
+mod media;
+
 use crate::Diagnostic;
 use crate::lexer::{is_word_continue, is_word_start, lex};
-use crate::syntax::{
-    Comment, DeclarationKind, Document, Item, Span, Statement, StatementKind, Token, TokenKind,
-};
+use crate::syntax::{Comment, Document, Item, Span, Statement, StatementKind, Token, TokenKind};
 
 /// Parse the supported subset, retaining all input bytes and source spelling.
 pub fn parse(source: &str) -> Result<Document<'_>, Diagnostic> {
@@ -23,11 +25,12 @@ pub fn parse(source: &str) -> Result<Document<'_>, Diagnostic> {
     })
 }
 
-struct Line {
-    indent: usize,
-    span: Span,
-    code: Vec<Token>,
-    trailing_comment: Option<Comment>,
+#[derive(Clone)]
+pub(super) struct Line {
+    pub(super) indent: usize,
+    pub(super) span: Span,
+    pub(super) code: Vec<Token>,
+    pub(super) trailing_comment: Option<Comment>,
 }
 
 fn logical_lines(source: &str, tokens: &[Token]) -> Result<Vec<Line>, Diagnostic> {
@@ -112,15 +115,15 @@ fn push_line(source: &str, tokens: &[Token], line_start: usize, lines: &mut Vec<
     });
 }
 
-struct Parser<'a> {
-    source: &'a str,
-    lines: Vec<Line>,
-    index: usize,
-    has_global_label: bool,
+pub(super) struct Parser<'a> {
+    pub(super) source: &'a str,
+    pub(super) lines: Vec<Line>,
+    pub(super) index: usize,
+    pub(super) has_global_label: bool,
 }
 
 impl Parser<'_> {
-    fn items(&mut self, indent: usize) -> Result<Vec<Item>, Diagnostic> {
+    pub(super) fn items(&mut self, indent: usize) -> Result<Vec<Item>, Diagnostic> {
         let mut items = Vec::new();
         while let Some(line) = self.lines.get(self.index) {
             if line.code.is_empty() {
@@ -153,60 +156,29 @@ impl Parser<'_> {
                     "unexpected indentation",
                 ));
             }
-            let mut statement = self.statement(line)?;
-            self.index += 1;
-            if let StatementKind::Label { name, body } = &mut statement.kind {
-                if !self.source[name.clone()].starts_with('.') {
-                    self.has_global_label = true;
+            let line = line.clone();
+            let statement = if let Some(kind) = self.init_statement(&line)? {
+                Statement {
+                    span: line.span.clone(),
+                    kind,
+                    trailing_comment: line.trailing_comment.clone(),
                 }
-                let next_code_indent = self.lines[self.index..]
-                    .iter()
-                    .find(|line| !line.code.is_empty())
-                    .map(|line| line.indent);
-                let comment_indent = self.lines.get(self.index).map(|line| line.indent);
-                let body_indent = next_code_indent
-                    .filter(|next| *next > indent)
-                    .or_else(|| comment_indent.filter(|next| *next > indent));
-                if let Some(body_indent) = body_indent {
-                    *body = self.items(body_indent)?;
-                }
-            }
+            } else if let Some(statement) = self.flow_statement(&line)? {
+                statement
+            } else {
+                let statement = self.statement(&line)?;
+                self.index += 1;
+                statement
+            };
             items.push(Item::Statement(statement));
         }
         Ok(items)
     }
 
-    fn statement(&self, line: &Line) -> Result<Statement, Diagnostic> {
+    pub(super) fn statement(&self, line: &Line) -> Result<Statement, Diagnostic> {
         let code = &line.code;
         let first = self.text(&code[0]);
         let kind = match first {
-            "define" | "default" => self.declaration(code, first)?,
-            "label" => {
-                let colon = code.last().unwrap();
-                if self.text(colon) != ":" {
-                    return self.error(
-                        code[0].span.start,
-                        "expected ':' after label name; label parameters are not supported",
-                    );
-                }
-                let name_tokens = &code[1..code.len() - 1];
-                let name = self.label_name(name_tokens)?;
-                StatementKind::Label {
-                    name,
-                    body: Vec::new(),
-                }
-            }
-            "jump" => {
-                if code
-                    .get(1)
-                    .is_some_and(|token| self.text(token) == "expression")
-                {
-                    return self.error(code[1].span.start, "jump expression is not supported yet");
-                }
-                StatementKind::Jump {
-                    target: self.label_name(&code[1..])?,
-                }
-            }
             "return" => {
                 let expression = code
                     .get(1)
@@ -223,13 +195,18 @@ impl Parser<'_> {
                 StatementKind::Pass
             }
             _ => {
-                if unsupported_keyword(first) {
+                if unsupported_keyword(first) && first != "call" && !media::is_media_keyword(first)
+                {
                     return self.error(
                         code[0].span.start,
                         format!("'{first}' statements are not supported yet"),
                     );
                 }
-                self.say(code)?
+                if let Some(media) = self.media_statement(line)? {
+                    media
+                } else {
+                    self.say(code)?
+                }
             }
         };
         Ok(Statement {
@@ -239,104 +216,153 @@ impl Parser<'_> {
         })
     }
 
-    fn declaration(&self, code: &[Token], keyword: &str) -> Result<StatementKind, Diagnostic> {
-        let mut index = 1;
-        if code.get(index).is_none_or(|token| !self.word(token)) {
-            return self.error(
-                code[0].span.end,
-                "expected declaration target; declaration priorities are not supported",
-            );
-        }
-        let start = code[index].span.start;
-        index += 1;
-        while code.get(index).is_some_and(|token| self.text(token) == ".") {
-            index += 1;
-            if code.get(index).is_none_or(|token| !self.word(token)) {
-                return self.error(code[index - 1].span.end, "expected name after '.'");
-            }
-            index += 1;
-        }
-        let target = start..code[index - 1].span.end;
-        let operator_start = index;
-        if keyword == "define"
-            && code
-                .get(index)
-                .is_some_and(|token| matches!(self.text(token), "+" | "|"))
-        {
-            index += 1;
-        }
-        if code.get(index).is_none_or(|token| self.text(token) != "=") {
-            return self.error(
-                code.get(index).map_or(target.end, |token| token.span.start),
-                "expected '=' after declaration target; indexed targets are not supported",
-            );
-        }
-        if index != operator_start && code[index - 1].span.end != code[index].span.start {
-            return self.error(
-                code[index].span.start,
-                "assignment operator must not contain whitespace",
-            );
-        }
-        let operator = code[operator_start].span.start..code[index].span.end;
-        index += 1;
-        let Some(first_expr) = code.get(index) else {
-            return self.error(operator.end, "expected Python expression");
-        };
-        let expression = first_expr.span.start..code.last().unwrap().span.end;
-        self.validate_expression(&expression)?;
-        Ok(StatementKind::Declaration {
-            kind: if keyword == "define" {
-                DeclarationKind::Define
-            } else {
-                DeclarationKind::Default
-            },
-            target,
-            operator,
-            expression,
-        })
-    }
-
-    fn say(&self, code: &[Token]) -> Result<StatementKind, Diagnostic> {
-        if code.len() == 1 && code[0].kind == TokenKind::String {
+    pub(super) fn say(&self, code: &[Token]) -> Result<StatementKind, Diagnostic> {
+        if code[0].kind == TokenKind::String && self.say_suffix(code, 1).is_ok() {
             self.validate_dialogue_literal(&code[0])?;
             return Ok(StatementKind::Say {
                 speaker: None,
+                attributes: None,
+                temporary_attributes: None,
                 literal: code[0].span.clone(),
+                suffix: self.say_suffix(code, 1)?,
             });
         }
-        let Some(literal) = code.last().filter(|token| token.kind == TokenKind::String) else {
-            return self.error(code[0].span.start, "unsupported or invalid statement");
-        };
-        let speaker_tokens = &code[..code.len() - 1];
-        if speaker_tokens.is_empty()
-            || !speaker_tokens.iter().enumerate().all(|(index, token)| {
-                if index % 2 == 0 {
-                    self.name(token)
-                } else {
-                    self.text(token) == "."
-                }
-            })
-            || speaker_tokens.len().is_multiple_of(2)
-        {
-            return self.error(
-                code[0].span.start,
-                "only named-speaker or narrator dialogue without clauses is supported",
-            );
+        let speaker_end = media::simple_expression_end(self, code, 0, false)?;
+        let literal_index = (speaker_end..code.len())
+            .find(|index| code[*index].kind == TokenKind::String)
+            .ok_or_else(|| {
+                Diagnostic::at(self.source, code[0].span.start, "expected dialogue literal")
+            })?;
+        if literal_index == 0 {
+            return self.error(code[0].span.start, "expected dialogue speaker");
         }
-        if speaker_tokens.last().unwrap().span.end == literal.span.start {
+        if code[literal_index - 1].span.end == code[literal_index].span.start {
             return self.error(
-                literal.span.start,
+                code[literal_index].span.start,
                 "expected whitespace before dialogue literal",
             );
         }
-        self.validate_dialogue_literal(literal)?;
+        let at = (speaker_end..literal_index).find(|index| self.text(&code[*index]) == "@");
+        let attributes_end = at.unwrap_or(literal_index);
+        self.validate_say_attributes(&code[speaker_end..attributes_end])?;
+        if let Some(at) = at {
+            self.validate_say_attributes(&code[at + 1..literal_index])?;
+        }
+        self.validate_dialogue_literal(&code[literal_index])?;
         Ok(StatementKind::Say {
-            speaker: Some(speaker_tokens[0].span.start..speaker_tokens.last().unwrap().span.end),
-            literal: literal.span.clone(),
+            speaker: Some(code[0].span.start..code[speaker_end - 1].span.end),
+            attributes: if attributes_end > speaker_end {
+                Some(self.code_span(&code[speaker_end..attributes_end])?)
+            } else {
+                None
+            },
+            temporary_attributes: at
+                .map(|at| code[at].span.start..code[literal_index - 1].span.end),
+            literal: code[literal_index].span.clone(),
+            suffix: self.say_suffix(code, literal_index + 1)?,
         })
     }
 
-    fn label_name(&self, code: &[Token]) -> Result<Span, Diagnostic> {
+    fn validate_say_attributes(&self, code: &[Token]) -> Result<(), Diagnostic> {
+        let mut index = 0;
+        while index < code.len() {
+            if self.text(&code[index]) == "-" {
+                index += 1;
+            }
+            let Some(token) = code.get(index) else {
+                return self.error(
+                    code.last().unwrap().span.end,
+                    "expected attribute after '-'",
+                );
+            };
+            let text = self.text(token);
+            if matches!(
+                text,
+                "as" | "if"
+                    | "in"
+                    | "return"
+                    | "with"
+                    | "while"
+                    | "behind"
+                    | "at"
+                    | "onlayer"
+                    | "zorder"
+                    | "transform"
+            ) || !text
+                .chars()
+                .all(|ch| ch == '_' || unicode_ident::is_xid_continue(ch))
+            {
+                return self.error(token.span.start, "invalid dialogue attribute");
+            }
+            index += 1;
+        }
+        Ok(())
+    }
+
+    fn say_suffix(&self, code: &[Token], start: usize) -> Result<Option<Span>, Diagnostic> {
+        let mut index = start;
+        let mut with = false;
+        let mut arguments = false;
+        while index < code.len() {
+            match self.text(&code[index]) {
+                "nointeract" => index += 1,
+                "id" => {
+                    index += 1;
+                    if !code.get(index).is_some_and(|token| self.name(token)) {
+                        return self
+                            .error(code[index - 1].span.end, "expected dialogue identifier");
+                    }
+                    index += 1;
+                }
+                "with" => {
+                    if with {
+                        return self
+                            .error(code[index].span.start, "say can only take one with clause");
+                    }
+                    with = true;
+                    index = media::simple_expression_end(self, code, index + 1, true)?;
+                }
+                "(" => {
+                    if arguments {
+                        return self.error(
+                            code[index].span.start,
+                            "say can only take one argument list",
+                        );
+                    }
+                    arguments = true;
+                    let end = self.group_end(code, index)?;
+                    let span = code[index].span.start..code[end - 1].span.end;
+                    self.validate_arguments(&span)?;
+                    index = end;
+                }
+                _ => return self.error(code[index].span.start, "unexpected dialogue clause"),
+            }
+        }
+        Ok(if start < code.len() {
+            Some(self.code_span(&code[start..])?)
+        } else {
+            None
+        })
+    }
+
+    pub(super) fn group_end(&self, code: &[Token], start: usize) -> Result<usize, Diagnostic> {
+        let mut depth = 0usize;
+        for (index, token) in code.iter().enumerate().skip(start) {
+            match self.text(token) {
+                "(" | "[" | "{" => depth += 1,
+                ")" | "]" | "}" => {
+                    depth = depth.saturating_sub(1);
+                    if depth == 0 {
+                        return Ok(index + 1);
+                    }
+                }
+                _ => {}
+            }
+        }
+        self.error(code[start].span.start, "unclosed argument list")
+    }
+
+    pub(super) fn label_name(&self, code: &[Token]) -> Result<Span, Diagnostic> {
         let valid = match code {
             [name] => self.name(name),
             [dot, name] => self.text(dot) == "." && self.name(name) && self.has_global_label,
@@ -349,7 +375,7 @@ impl Parser<'_> {
         Ok(code[0].span.start..code.last().unwrap().span.end)
     }
 
-    fn validate_dialogue_literal(&self, token: &Token) -> Result<(), Diagnostic> {
+    pub(super) fn validate_dialogue_literal(&self, token: &Token) -> Result<(), Diagnostic> {
         let text = self.text(token);
         let first = text.chars().next().unwrap();
         if !matches!(first, '\'' | '"' | '`' | 'r') {
@@ -361,7 +387,7 @@ impl Parser<'_> {
         Ok(())
     }
 
-    fn validate_expression(&self, span: &Span) -> Result<(), Diagnostic> {
+    pub(super) fn validate_expression(&self, span: &Span) -> Result<(), Diagnostic> {
         ruff_python_parser::parse_expression(&self.source[span.clone()])
             .map(|_| ())
             .map_err(|error| {
@@ -372,21 +398,25 @@ impl Parser<'_> {
                 )
             })
     }
-    fn text(&self, token: &Token) -> &str {
+    pub(super) fn text(&self, token: &Token) -> &str {
         &self.source[token.span.clone()]
     }
-    fn word(&self, token: &Token) -> bool {
+    pub(super) fn word(&self, token: &Token) -> bool {
         let mut chars = self.text(token).chars();
         chars.next().is_some_and(is_word_start) && chars.all(is_word_continue)
     }
-    fn name(&self, token: &Token) -> bool {
+    pub(super) fn name(&self, token: &Token) -> bool {
         self.word(token)
             && !matches!(
                 self.text(token),
                 "as" | "if" | "in" | "return" | "with" | "while"
             )
     }
-    fn error<T>(&self, offset: usize, message: impl Into<String>) -> Result<T, Diagnostic> {
+    pub(super) fn error<T>(
+        &self,
+        offset: usize,
+        message: impl Into<String>,
+    ) -> Result<T, Diagnostic> {
         Err(Diagnostic::at(self.source, offset, message))
     }
 }
@@ -426,6 +456,5 @@ fn unsupported_keyword(keyword: &str) -> bool {
             | "window"
             | "pause"
             | "nvl"
-            | "extend"
     )
 }
