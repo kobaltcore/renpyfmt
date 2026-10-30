@@ -76,3 +76,11 @@ cargo tarpaulin --workspace
 
 Tests cover the production formatting path, idempotence, reparsing, source and
 literal preservation, diagnostics, CLI exit codes, and non-destructive failures.
+
+An optional read-only corpus test checks complete supported files and sampled
+supported statement excerpts from a local Ren'Py project. Unsupported complete
+files are counted as rejected, not as successfully formatted.
+
+```sh
+RENPYFMT_CORPUS=/path/to/game-project cargo test -p renpyfmt-core --test corpus -- --ignored --nocapture
+```
