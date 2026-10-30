@@ -117,3 +117,29 @@ fn expression_lists_and_image_names_keep_multiline_and_non_identifier_components
         "   show expression assets[\"background\"] onlayer master\n",
     ));
 }
+
+#[test]
+fn reference_image_components_and_decimal_simple_expression_boundaries() {
+    // lexer.py:image_name_component checks the complete component against
+    // keywords; lexer.py:float permits decimal/scientific syntax only.
+    for source in [
+        "show at-left onlayer master\n",
+        "show as-alias at left\n",
+        "image at-left = Image('left.png')\n",
+        "pause -1.25e-3\n",
+        "pause 1e3\n",
+        "pause inf\n",
+        "pause nan\n",
+        "with (.5 + 0x20)\n",
+        "pause (0x20)\n",
+        "pause (1j)\n",
+        "pause (1_000)\n",
+        "show screen inventory(if=1, await=2)\n",
+        "call screen expression target pass (if=1)\n",
+    ] {
+        assert_invariants(source);
+    }
+    for source in ["pause 0x20\n", "pause 1j\n", "with 1_000\n", "pause 1e\n"] {
+        assert!(format(source).is_err(), "accepted {source:?}");
+    }
+}

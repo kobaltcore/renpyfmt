@@ -210,9 +210,10 @@ impl Cursor<'_, '_> {
             return Ok(None);
         };
         let text = &self.parser.source[first.span.clone()];
-        if image_keyword(text) || !image_chars(text) {
+        if !image_chars(text) {
             return Ok(None);
         }
+        let saved_index = self.index;
         let start = first.span.start;
         let mut end = first.span.end;
         self.index += 1;
@@ -222,6 +223,10 @@ impl Cursor<'_, '_> {
             }
             end = next.span.end;
             self.index += 1;
+        }
+        if image_keyword(&self.parser.source[start..end]) {
+            self.index = saved_index;
+            return Ok(None);
         }
         Ok(Some(start..end))
     }
@@ -320,30 +325,47 @@ impl Cursor<'_, '_> {
             self.index += 1;
             return Ok(());
         }
-        // Numbers are split into punctuation tokens by the lossless lexer.
+        // Ren'Py's float() accepts decimal/scientific spelling only. Python
+        // hexadecimal/complex literals must be parenthesized at this boundary.
         if text.chars().next().is_some_and(|ch| ch.is_ascii_digit())
             || (text == "."
                 && self.at(self.index + 1).is_some_and(|value| {
                     value.chars().next().is_some_and(|ch| ch.is_ascii_digit())
                 }))
         {
-            let mut end = token.span.end;
-            self.index += 1;
-            while let Some(next) = self.tokens.get(self.index) {
-                if next.span.start != end {
-                    break;
+            let bytes = self.parser.source.as_bytes();
+            let mut end = token.span.start;
+            while bytes.get(end).is_some_and(u8::is_ascii_digit) {
+                end += 1;
+            }
+            if bytes.get(end) == Some(&b'.') {
+                end += 1;
+                while bytes.get(end).is_some_and(u8::is_ascii_digit) {
+                    end += 1;
                 }
-                let value = &self.parser.source[next.span.clone()];
-                let previous = &self.parser.source[self.tokens[self.index - 1].span.clone()];
-                if !value
-                    .chars()
-                    .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '.')
-                    && !(matches!(value, "+" | "-") && previous.ends_with(['e', 'E']))
-                {
-                    break;
+            }
+            if matches!(bytes.get(end), Some(b'e' | b'E')) {
+                let mut exponent_end = end + 1;
+                if matches!(bytes.get(exponent_end), Some(b'+' | b'-')) {
+                    exponent_end += 1;
                 }
-                end = next.span.end;
+                let exponent_start = exponent_end;
+                while bytes.get(exponent_end).is_some_and(u8::is_ascii_digit) {
+                    exponent_end += 1;
+                }
+                if exponent_end > exponent_start {
+                    end = exponent_end;
+                }
+            }
+            while self
+                .tokens
+                .get(self.index)
+                .is_some_and(|token| token.span.end <= end)
+            {
                 self.index += 1;
+            }
+            if self.index == 0 || self.tokens[self.index - 1].span.end != end {
+                return self.error("expected decimal simple expression");
             }
             return Ok(());
         }
