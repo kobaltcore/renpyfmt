@@ -50,6 +50,8 @@ fn preserves_explicit_continuations_and_qualified_names() {
         "\u{feff}define store.person = Character(\"Eileen\")\n",
         "default store.ready = 1 + \\\n",
         "    2\n",
+        "define store.choices += [1,  2]\n",
+        "define store.flags |= {'ready'}\n",
         "label start:\n",
         "  jump start.finish\n",
         "label .finish:\n",
