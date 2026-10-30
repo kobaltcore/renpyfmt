@@ -1,32 +1,65 @@
 # renpyfmt
 
-An opinionated source code formatter for Ren'Py, starting a fresh implementation.
-The previous parser, formatter, language server, and VS Code extension have been
-removed. Formatting is not implemented in this baseline.
+A source-preserving formatter for basic Ren'Py story scripts.
+
+## Supported syntax
+
+The MVP supports `define` and `default`, labels without parameters, narrator and
+named-speaker dialogue, `jump`, `return`, `pass`, and standalone/trailing comments.
+Python expressions are validated and retain their original spelling. Dialogue
+strings retain their quote style, escapes, interpolation, and contents.
+
+Formatting normalizes statement spacing, block indentation to four spaces,
+blank-line separation, trailing whitespace, and the final newline. Formatting a
+file twice produces the same output.
+
+Unsupported or malformed syntax produces a diagnostic and leaves the file
+unchanged. Menus, conditionals, loops, parameterized labels, embedded Python
+statements/blocks, ATL, screens, and test language are not supported yet.
+
+## Usage
+
+```sh
+renpyfmt format story.rpy
+renpyfmt check story.rpy
+renpyfmt format - < story.rpy
+renpyfmt check - --stdin-filename story.rpy < story.rpy
+```
+
+`format` rewrites one regular file after successful parsing and formatting. It
+replaces the file atomically, retaining its permissions. Symlinks are rejected.
+With `-`, it reads stdin and writes formatted source to stdout instead.
+
+`check` never writes source files and exits with:
+
+- `0`: already formatted
+- `1`: formatting would change the input
+- `2`: invalid/unsupported syntax, usage error, or an I/O failure
+
+`--stdin-filename` is optional and provides the filename shown in diagnostics.
+The MVP accepts one input at a time and does not discover files or format Python
+files. There is no language server, editor extension, or release workflow.
 
 ## Workspace
 
-- `crates/renpyfmt`: command-line shell, currently providing help and version output.
-- `crates/renpyfmt-core`: library for source-preserving parsing and formatting;
-  currently contains only crate documentation.
+- `crates/renpyfmt`: CLI, filesystem access, and safe writes.
+- `crates/renpyfmt-core`: lossless lexing, typed source syntax, diagnostics,
+  comment attachment, layout, and formatting without filesystem access.
 
-Package metadata and shared dependencies live in the root `Cargo.toml`. Add
-crates when a concrete implementation needs an independently maintained boundary.
+Shared package metadata and dependency versions live in the root `Cargo.toml`.
+Add crates when a concrete implementation needs a separate boundary.
 
 ## Design direction
 
-- Preserve tokens, source ranges, comments, and literal spelling in one typed syntax tree.
-- Follow the grammar and behavior of the Ren'Py reference implementation in `../renpy`.
-  Keep runtime transformations out of the formatting representation.
-- Keep script, screen language, ATL, and test-language parsing modular, with
-  explicit boundaries for embedded Python.
-- Use Ruff for Python formatting and evaluate its layout engine for Ren'Py output
-  when those capabilities are implemented.
-- Keep filesystem discovery, configuration loading, and writes in the CLI;
-  the core operates on source text.
-- Build complete vertical slices, starting with dialogue and labels. Require
-  idempotence, reparsable output, comment and literal preservation, and semantic
-  equivalence as each slice is added.
+The formatter preserves tokens, source ranges, comments, and literal spelling in
+one typed syntax tree. The Ren'Py reference implementation in `../renpy` defines
+accepted syntax and behavior; runtime transformations do not belong in the
+formatting representation.
+
+Build complete vertical slices before expanding coverage. Next layers are
+control flow and menus, Ruff-backed Python formatting, then ATL and screens.
+Keep each language modular and introduce shared layout capabilities only when
+implemented syntax needs them.
 
 ## Development
 
@@ -35,9 +68,11 @@ Use Rust 1.97 or later.
 ```sh
 cargo run -p renpyfmt -- --help
 cargo fmt --all --check
-cargo check --workspace --all-targets
-cargo test --workspace
+cargo check --locked --workspace --all-targets
+cargo test --locked --workspace
+cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo tarpaulin --workspace
 ```
 
-The CLI has no formatting commands yet and does not read or rewrite source files.
-There is no release or publishing workflow in this baseline.
+Tests cover the production formatting path, idempotence, reparsing, source and
+literal preservation, diagnostics, CLI exit codes, and non-destructive failures.

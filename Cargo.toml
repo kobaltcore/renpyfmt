@@ -13,3 +13,5 @@ publish = false
 
 [workspace.dependencies]
 clap = { version = "4.6.7", features = ["derive"] }
+tempfile = "3.23.0"
+ruff_python_parser = { git = "https://github.com/astral-sh/ruff.git", tag = "0.17.1" }

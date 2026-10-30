@@ -11,3 +11,5 @@ publish.workspace = true
 
 [dependencies]
 clap.workspace = true
+renpyfmt-core = { path = "../renpyfmt-core" }
+tempfile.workspace = true

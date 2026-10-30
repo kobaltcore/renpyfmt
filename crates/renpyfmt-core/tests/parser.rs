@@ -1,0 +1,130 @@
+use renpyfmt_core::{
+    parse,
+    syntax::{Item, StatementKind, TokenKind},
+};
+
+#[test]
+fn lossless_tokens_cover_every_byte() {
+    let source = "\u{feff}# heading\r\ndefine 名 = (\r\n    1, # first\r\n    r'raw\\n',\r\n) # tail\r\nlabel start:\r\n  e \"hello\\nworld\" # greeting\r\n";
+    let document = parse(source).unwrap();
+    let mut end = 0;
+    for token in &document.tokens {
+        assert_eq!(token.span.start, end);
+        end = token.span.end;
+    }
+    assert_eq!(end, source.len());
+    let reconstructed: String = document
+        .tokens
+        .iter()
+        .map(|token| &source[token.span.clone()])
+        .collect();
+    assert_eq!(reconstructed, source);
+    assert!(
+        document
+            .tokens
+            .iter()
+            .any(|token| token.kind == TokenKind::Comment)
+    );
+}
+
+#[test]
+fn literal_spelling_and_python_fragments_stay_opaque() {
+    let source = "define __counter = (\n  1, # first\n  2, # second\n) # end\nlabel start:\n  e r'\\n' # dialogue\n  return (1 +\n    2)\n";
+    let document = parse(source).unwrap();
+    let Item::Statement(declaration) = &document.items[0] else {
+        panic!()
+    };
+    let StatementKind::Declaration {
+        target, expression, ..
+    } = &declaration.kind
+    else {
+        panic!()
+    };
+    assert_eq!(&source[target.clone()], "__counter");
+    assert_eq!(
+        &source[expression.clone()],
+        "(\n  1, # first\n  2, # second\n)"
+    );
+    assert_eq!(
+        &source[declaration.trailing_comment.as_ref().unwrap().span.clone()],
+        "# end"
+    );
+}
+
+#[test]
+fn supports_reference_label_names_and_empty_blocks() {
+    for source in [
+        "label start:\n",
+        "label start:\n  # comment only\n",
+        "label start:\nlabel .next:\n  jump .next\n",
+        "label start.next:\n  jump start.next\n",
+    ] {
+        parse(source).unwrap();
+    }
+    for source in [
+        "label .orphan:\n",
+        "jump .orphan\n",
+        "label a.b.c:\n",
+        "label if:\n",
+        "jump return\n",
+    ] {
+        assert!(parse(source).is_err(), "accepted {source:?}");
+    }
+}
+
+#[test]
+fn rejects_invalid_and_unsupported_inputs() {
+    for source in [
+        "define x = @\n",
+        "return 1 +\n",
+        "define x = [1, 2\n",
+        "define x = (1]\n",
+        "define x =\n",
+        "default x += 2\n",
+        "define x[0] = 2\n",
+        "define 5 x = 2\n",
+        "label start(flag=True):\n",
+        "label start hide:\n",
+        "jump expression target\n",
+        "pass extra\n",
+        "if ready:\n    pass\n",
+        "scene black\n",
+        "with None\n",
+        "python:\n    x = 2\n",
+        "$ x = 2\n",
+        "e happy \"Hi\"\n",
+        "e \"Hi\" with dissolve\n",
+        "screen test():\n    pass\n",
+        "    pass\n",
+        "label start:\n  pass\n    pass\n",
+        "\tpass\n",
+        "\"unterminated\n",
+        "f\"unsupported dialogue\"\n",
+        "custom thing:\n    pass\n",
+    ] {
+        assert!(parse(source).is_err(), "accepted {source:?}");
+    }
+}
+
+#[test]
+fn comments_are_owned_by_their_enclosing_label() {
+    let source = "# intro\nlabel first:\n  # body\n  pass # inline\n  # final body\n# between\nlabel second:\n  pass\n";
+    let document = parse(source).unwrap();
+    let Item::Statement(first) = &document.items[1] else {
+        panic!()
+    };
+    let StatementKind::Label { body, .. } = &first.kind else {
+        panic!()
+    };
+    assert_eq!(body.len(), 3);
+    assert!(matches!(body[0], Item::Comment(_)));
+    assert!(matches!(body[2], Item::Comment(_)));
+    assert!(matches!(document.items[2], Item::Comment(_)));
+}
+
+#[test]
+fn reports_unicode_character_location() {
+    let error = parse("# naïve\nlabel start:\n  return 名 +\n").unwrap_err();
+    assert_eq!(error.line, 3);
+    assert!(error.column >= 10);
+}

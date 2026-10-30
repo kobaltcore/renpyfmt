@@ -1,4 +1,14 @@
-//! Source-preserving Ren'Py parsing and formatting core.
+//! Syntax-first formatting for a deliberately small Ren'Py script subset.
 //!
-//! This crate is the starting point for a fresh implementation. It intentionally
-//! exposes no API until the first complete parsing and formatting slice is built.
+//! Parsing retains original source ranges and every token. Runtime lowering,
+//! filesystem access, and identifier rewriting do not belong in this crate.
+pub mod diagnostic;
+mod format;
+mod layout;
+pub mod lexer;
+pub mod parser;
+pub mod syntax;
+
+pub use diagnostic::Diagnostic;
+pub use format::format;
+pub use parser::parse;
