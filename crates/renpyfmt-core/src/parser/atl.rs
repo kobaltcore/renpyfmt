@@ -12,6 +12,13 @@ pub(super) fn is_property(name: &str) -> bool {
         .any(|property| property == name)
 }
 
+fn is_interpolation_property(name: &str) -> bool {
+    is_property(name)
+        || ["u_", "gl_texture_wrap_", "gl_texture_scaling_"]
+            .iter()
+            .any(|prefix| name.starts_with(prefix))
+}
+
 // Decorated warpers from atl.py and common/000atl.rpy.
 const WARPERS: &[&str] = &[
     "pause",
@@ -373,7 +380,7 @@ impl<'a, 'source> Cursor<'a, 'source> {
                     return self
                         .error("circles requires an expression on the interpolation header");
                 }
-                property if is_property(property) || property.starts_with("u_") => {
+                property if is_interpolation_property(property) => {
                     let orientation = property == "orientation";
                     let name = self.word(false)?;
                     let value = self.expression()?;

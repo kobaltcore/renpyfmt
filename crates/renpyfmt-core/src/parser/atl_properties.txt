@@ -29,6 +29,10 @@ gl_drawable_resolution
 gl_mipmap
 gl_pixel_perfect
 gl_texture_scaling
+gl_texture_scaling_tex0
+gl_texture_scaling_tex1
+gl_texture_scaling_tex2
+gl_texture_scaling_tex3
 gl_texture_wrap
 gl_texture_wrap_tex0
 gl_texture_wrap_tex1

@@ -7,7 +7,7 @@ use support::assert_invariants;
 
 #[test]
 fn formats_nested_testsuites_hooks_and_test_commands() {
-    let source = r#"testsuite navigation.main: # suite
+    let source = r#"testsuite navigation: # suite
   description "The main menu"
   enabled config.developer
   only False
@@ -97,6 +97,8 @@ fn rejects_malformed_test_blocks_and_actions() {
     for source in [
         "testcase no_body:\n",
         "testcase bad(name):\n    pass\n",
+        "testcase dotted.name:\n    pass\n",
+        "testsuite dotted.name:\n    pass\n",
         "testsuite bad:\n    click 'only testcases can do this'\n",
         "testsuite bad:\n    before testcase:\n        pass\n    before testcase:\n        pass\n",
         "testcase bad:\n    testcase nested:\n        pass\n",

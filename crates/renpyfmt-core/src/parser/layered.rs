@@ -165,15 +165,34 @@ impl Parser<'_> {
             _ => return self.error(line.span.start, "unexpected text after layered image else"),
         };
         let mut state = Properties::default();
+        let mut nested_branch_open = false;
         let body = self.nested_items(line, |parser, child| {
-            parser
-                .layer_contents(child, Scope::Condition, &mut state)
-                .map(StatementKind::Layered)
+            let keyword = &parser.source[child.code[0].span.clone()];
+            let kind = match keyword {
+                "if" if !state.displayable => {
+                    state.displayable = true;
+                    parser.layer_condition(child)?
+                }
+                "if" => return parser.error(
+                    child.span.start,
+                    "a layered image branch can have only one displayable or nested conditional",
+                ),
+                "elif" | "else" if nested_branch_open => parser.layer_condition(child)?,
+                "elif" | "else" => {
+                    return parser.error(
+                        child.span.start,
+                        "layered image branch requires a preceding if",
+                    );
+                }
+                _ => parser.layer_contents(child, Scope::Condition, &mut state)?,
+            };
+            nested_branch_open = matches!(keyword, "if" | "elif");
+            Ok(StatementKind::Layered(kind))
         })?;
         if !state.displayable {
             return self.error(
                 line.span.start,
-                "a layered image branch needs a displayable",
+                "a layered image branch needs a displayable or a nested conditional",
             );
         }
         Ok(LayeredStatement::Condition { branch, body })

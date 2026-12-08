@@ -7,6 +7,7 @@ use std::collections::HashSet;
 use super::media::simple_expression_end;
 use super::{Line, Parser};
 use crate::Diagnostic;
+use crate::lexer::decimal_value;
 use crate::syntax::screen::{ScreenBranch, ScreenDisplayable, ScreenProperty, ScreenStatement};
 use crate::syntax::{Item, Span, StatementKind, Token, TokenKind};
 use properties::{Children, Displayable, contains, displayable};
@@ -102,13 +103,21 @@ impl<'a> Parser<'a> {
         }
         let code = &line.code;
         let (version, mut index) = self.integer(code, 1)?;
-        if let Some(span) = &version
-            && !matches!(self.source[span.clone()].parse::<i32>(), Ok(0..=2))
-        {
-            return self.error(
-                span.start,
-                "screen language version must be between 0 and 2",
-            );
+        if let Some(span) = &version {
+            let version: String = self.source[span.clone()]
+                .chars()
+                .map(|ch| {
+                    decimal_value(ch)
+                        .and_then(|digit| char::from_digit(digit, 10))
+                        .unwrap_or(ch)
+                })
+                .collect();
+            if !matches!(version.parse::<i32>(), Ok(0..=2)) {
+                return self.error(
+                    span.start,
+                    "screen language version must be between 0 and 2",
+                );
+            }
         }
         let name = self.screen_word(line, &mut index, "expected screen name")?;
         let parameters = if self.screen_at(code, index) == Some("(") {

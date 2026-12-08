@@ -4,6 +4,7 @@ mod flow;
 mod init;
 mod layered;
 mod media;
+mod python;
 mod screen;
 mod testlang;
 
@@ -493,17 +494,6 @@ impl Parser<'_> {
         Ok(())
     }
 
-    pub(super) fn validate_expression(&self, span: &Span) -> Result<(), Diagnostic> {
-        ruff_python_parser::parse_expression(&self.source[span.clone()])
-            .map(|_| ())
-            .map_err(|error| {
-                Diagnostic::at(
-                    self.source,
-                    span.start + usize::from(error.location.start()),
-                    format!("invalid Python expression: {error}"),
-                )
-            })
-    }
     pub(super) fn text(&self, token: &Token) -> &str {
         &self.source[token.span.clone()]
     }

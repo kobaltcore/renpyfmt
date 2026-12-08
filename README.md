@@ -4,7 +4,7 @@ A source-preserving formatter for Ren'Py script.
 
 ## Supported syntax
 
-The formatter supports standard script flow and menus, full dialogue syntax,
+The formatter targets Ren'Py 8.6.2. It supports script flow and menus, dialogue,
 labels and calls with signatures/arguments, declarations and initialization,
 embedded Python, visual and audio statements, styles, translations, and script
 directives. It also supports built-in ATL, Screen Language 2, layered images,
@@ -57,10 +57,10 @@ Add crates when a concrete implementation needs a separate boundary.
 
 ## Design direction
 
-The formatter preserves tokens, source ranges, comments, and literal spelling in
-one typed syntax tree. The Ren'Py reference implementation in `../renpy` defines
-accepted syntax and behavior; runtime transformations do not belong in the
-formatting representation.
+The formatter preserves tokens, source ranges, comments, and literal spelling
+in one typed syntax tree. The Ren'Py release pinned in the coverage checklist
+defines the source grammar. The typed tree preserves syntax independently of
+Ren'Py's runtime transformations.
 
 Build complete vertical slices before expanding coverage. Keep each language
 modular and introduce shared layout capabilities when implemented syntax needs

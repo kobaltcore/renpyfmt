@@ -25,12 +25,7 @@ impl Parser<'_> {
     fn test_declaration(&mut self, line: &Line) -> Result<StatementKind, Diagnostic> {
         let suite = self.text(&line.code[0]) == "testsuite";
         let mut cursor = TestCursor::new(self, line);
-        let start = cursor.index;
-        cursor.name()?;
-        while cursor.take(".") {
-            cursor.name()?;
-        }
-        let name = cursor.span_from(start);
+        let name = cursor.name()?;
         cursor.header_end()?;
 
         let block = if suite {
@@ -157,6 +152,23 @@ impl Parser<'_> {
                     body,
                 }));
             }
+            "for" => {
+                let start = cursor.index;
+                cursor.expression(false)?;
+                while cursor.take(",") {
+                    cursor.expression(false)?;
+                }
+                let pattern = cursor.span_from(start);
+                cursor.require("in")?;
+                let iterable = cursor.expression(true)?;
+                cursor.header_end()?;
+                let body = self.test_body(line, TestBlock::Command)?;
+                return Ok(StatementKind::Test(TestStatement::For {
+                    pattern,
+                    iterable,
+                    body,
+                }));
+            }
             "python" | "$" => {
                 if first == "python" {
                     cursor.take("hide");
@@ -166,6 +178,8 @@ impl Parser<'_> {
             }
             "pass" => TestStatement::Pass,
             "exit" => TestStatement::Exit,
+            "break" => TestStatement::Break,
+            "continue" => TestStatement::Continue,
             "assert" => {
                 let condition = cursor.condition()?;
                 let mut clauses = Vec::new();
@@ -236,11 +250,13 @@ impl<'a, 'source> TestCursor<'a, 'source> {
         self.line.code.get(self.index)
     }
 
-    fn take(&mut self, expected: &str) -> bool {
-        if self
-            .token()
+    fn at(&self, expected: &str) -> bool {
+        self.token()
             .is_some_and(|token| self.parser.text(token) == expected)
-        {
+    }
+
+    fn take(&mut self, expected: &str) -> bool {
+        if self.at(expected) {
             self.index += 1;
             true
         } else {
@@ -299,15 +315,6 @@ impl<'a, 'source> TestCursor<'a, 'source> {
         let start = self.index;
         self.index = self.parser.label_target_end(&self.line.code, start)?;
         self.parser.label_name(&self.line.code[start..self.index])
-    }
-
-    fn integer(&mut self) -> Result<Span, Diagnostic> {
-        let (span, end) = self.parser.integer(&self.line.code, self.index)?;
-        let Some(span) = span else {
-            return self.error("expected an integer");
-        };
-        self.index = end;
-        Ok(span)
     }
 
     fn string(&mut self) -> Option<Span> {
@@ -369,12 +376,19 @@ impl<'a, 'source> TestCursor<'a, 'source> {
                 SelectorClause::Layer(self.expression(false)?)
             } else if self.take("focused") {
                 SelectorClause::Focused
-            } else if self.take("expression") {
+            } else if self.at("text") || self.at("expression") {
                 if pattern {
                     return self.error("a test selector can have only one text pattern");
                 }
                 pattern = true;
-                SelectorClause::Expression(self.expression(false)?)
+                let text_keyword = self.at("text");
+                self.index += 1;
+                let expression = self.expression(false)?;
+                if text_keyword {
+                    SelectorClause::Text(expression)
+                } else {
+                    SelectorClause::Expression(expression)
+                }
             } else if self.take("raw") {
                 SelectorClause::Raw
             } else if let Some(text) = self.string() {
@@ -409,7 +423,11 @@ impl<'a, 'source> TestCursor<'a, 'source> {
         } else if self.take("eval") {
             Condition::Eval(self.expression(true)?)
         } else if self.take("label") {
-            Condition::Label(self.label()?)
+            Condition::Label(if self.at(".") {
+                self.label()?
+            } else {
+                self.expression(false)?
+            })
         } else {
             let (selector, has_target) = self.selector()?;
             if !has_target {
@@ -428,12 +446,6 @@ impl<'a, 'source> TestCursor<'a, 'source> {
 
     fn action(&mut self, kind: ActionKind) -> Result<TestStatement, Diagnostic> {
         let operand = match kind {
-            ActionKind::Keysym | ActionKind::Type => {
-                let Some(span) = self.string() else {
-                    return self.error("expected a test string");
-                };
-                Some(span)
-            }
             ActionKind::Pause
                 if self
                     .token()
@@ -441,9 +453,11 @@ impl<'a, 'source> TestCursor<'a, 'source> {
             {
                 None
             }
-            ActionKind::Pause | ActionKind::Run | ActionKind::Screenshot => {
-                Some(self.expression(true)?)
-            }
+            ActionKind::Pause
+            | ActionKind::Run
+            | ActionKind::Screenshot
+            | ActionKind::Keysym
+            | ActionKind::Type => Some(self.expression(true)?),
             _ => None,
         };
         let clauses = match kind {
@@ -485,12 +499,12 @@ impl<'a, 'source> TestCursor<'a, 'source> {
                 }
                 Some(ActionKind::Screenshot) => break,
                 None | Some(ActionKind::Click) if self.take("button") => {
-                    ActionClause::Button(self.integer()?)
+                    ActionClause::Button(self.expression(true)?)
                 }
-                None if self.take("steps") => ActionClause::Steps(self.integer()?),
+                None if self.take("steps") => ActionClause::Steps(self.expression(true)?),
                 Some(ActionKind::Click) if self.take("always") => ActionClause::Always,
                 Some(ActionKind::Scroll) if self.take("amount") => {
-                    ActionClause::Amount(self.integer()?)
+                    ActionClause::Amount(self.expression(true)?)
                 }
                 _ if self.take("pos") => ActionClause::Position(self.expression(true)?),
                 _ => {

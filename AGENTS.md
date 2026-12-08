@@ -1,9 +1,11 @@
 # AGENTS.md
 
 This project is a source code formatter for Ren'Py and embedded Python. The Rust
-workspace is a clean baseline for a fresh, syntax-first implementation. The
-Ren'Py repository at `../renpy` is the source of truth for accepted syntax and
-behavior; its runtime AST is not the formatter's source representation.
+workspace implements a syntax-first formatter. Use the Ren'Py release pinned in
+the [coverage checklist](docs/standard-script-coverage.md) as the reference for
+syntax and behavior. The local release SDK lives at `/Applications/renpy-sdk`.
+The formatter's typed tree preserves source syntax independently of Ren'Py's
+runtime AST.
 
 ## Architecture
 

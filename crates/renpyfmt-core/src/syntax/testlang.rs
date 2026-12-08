@@ -24,6 +24,11 @@ pub enum TestStatement {
         condition: Condition,
         body: Vec<Item>,
     },
+    For {
+        pattern: Span,
+        iterable: Span,
+        body: Vec<Item>,
+    },
     Property {
         kind: PropertyKind,
         value: Span,
@@ -47,6 +52,8 @@ pub enum TestStatement {
         clauses: Vec<ActionClause>,
     },
     Exit,
+    Break,
+    Continue,
     Pass,
 }
 
@@ -57,7 +64,8 @@ impl TestStatement {
             | Self::Case { body, .. }
             | Self::Hook { body, .. }
             | Self::Branch { body, .. }
-            | Self::While { body, .. } => Some(body),
+            | Self::While { body, .. }
+            | Self::For { body, .. } => Some(body),
             _ => None,
         }
     }
@@ -154,6 +162,7 @@ pub enum SelectorClause {
     Layer(Span),
     Focused,
     Raw,
+    Text(Span),
     Expression(Span),
     Pattern(Span),
 }

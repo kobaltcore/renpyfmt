@@ -145,6 +145,7 @@ pub(super) fn displayable(name: &str) -> Option<Displayable> {
             &[Grid],
         ),
         "side" => (1, Many, "", "spacing", &[]),
+        "_ime_candidates_placer" => (0, One, "", "", &[]),
         "window" | "frame" => (0, One, "", "", &[Window]),
         "key" => (1, Leaf, "action activate_sound capture", "", &[]),
         "timer" => (1, Leaf, "action repeat modal", "", &[]),

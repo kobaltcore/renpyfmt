@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use super::media::simple_expression_end;
 use super::{Line, Parser};
 use crate::Diagnostic;
-use crate::lexer::lex;
+use crate::lexer::{decimal_value, lex};
 use crate::syntax::init::{
     InitStatement, PythonSuite, StyleClause, StyleItem, StyleLine, TranslationStringItem,
 };
@@ -24,7 +24,13 @@ impl Parser<'_> {
             }
             "$" => {
                 let code = self.code_span(&line.code[1..])?;
-                self.validate_python(&self.source[code.clone()], code.start)?;
+                self.validate_python(
+                    &self.source[code.clone()],
+                    &code,
+                    0,
+                    ruff_python_parser::Mode::Module,
+                    false,
+                )?;
                 self.index += 1;
                 InitStatement::PythonLine { code }
             }
@@ -273,10 +279,11 @@ impl Parser<'_> {
             end += 1;
         }
         let digits = end;
-        while code
-            .get(end)
-            .is_some_and(|token| self.text(token).bytes().all(|byte| byte.is_ascii_digit()))
-        {
+        while code.get(end).is_some_and(|token| {
+            self.text(token)
+                .chars()
+                .all(|ch| decimal_value(ch).is_some())
+        }) {
             if end > start && code[end - 1].span.end != code[end].span.start {
                 break;
             }
@@ -317,11 +324,11 @@ impl Parser<'_> {
         {
             index += 1;
         }
-        if line
+        let hidden = line
             .code
             .get(index)
-            .is_some_and(|token| self.text(token) == "hide")
-        {
+            .is_some_and(|token| self.text(token) == "hide");
+        if hidden {
             index += 1;
         }
         if line
@@ -395,30 +402,18 @@ impl Parser<'_> {
         // offsets and literal indentation for accurate source diagnostics.
         let wrapper = "if True:\n";
         let python = format!("{wrapper}{}", &self.source[suite.span.clone()]);
-        ruff_python_parser::parse_module(&python).map_err(|error| {
-            Diagnostic::at(
-                self.source,
-                start + usize::from(error.location.start()).saturating_sub(wrapper.len()),
-                format!("invalid Python source: {error}"),
-            )
-        })?;
+        self.validate_python(
+            &python,
+            &suite.span,
+            wrapper.len(),
+            ruff_python_parser::Mode::Module,
+            hidden,
+        )?;
         self.index = end;
         Ok(InitStatement::Python {
             header: line.span.clone(),
             suite,
         })
-    }
-
-    fn validate_python(&self, source: &str, offset: usize) -> Result<(), Diagnostic> {
-        ruff_python_parser::parse_module(source)
-            .map(|_| ())
-            .map_err(|error| {
-                Diagnostic::at(
-                    self.source,
-                    offset + usize::from(error.location.start()),
-                    format!("invalid Python source: {error}"),
-                )
-            })
     }
 
     fn style_statement(
@@ -572,7 +567,7 @@ impl Parser<'_> {
             return self.error(line.span.end, "expected translation strings block");
         };
         let mut body = Vec::new();
-        let mut old = false;
+        let mut old = None;
         while let Some(candidate) = self.lines.get(self.index).cloned() {
             if candidate.code.is_empty() {
                 let next_indent = self.lines[self.index + 1..]
@@ -596,8 +591,8 @@ impl Parser<'_> {
                     );
                 }
                 let keyword = self.text(&candidate.code[0]);
-                if (keyword == "old" && old)
-                    || (keyword == "new" && !old)
+                if (keyword == "old" && old.is_some())
+                    || (keyword == "new" && old.is_none())
                     || !matches!(keyword, "old" | "new")
                 {
                     return self.error(
@@ -606,8 +601,18 @@ impl Parser<'_> {
                     );
                 }
                 let expression = self.code_span(&candidate.code[1..])?;
-                self.validate_expression(&expression)?;
-                old = keyword == "old";
+                let source = &self.source[expression.clone()];
+                let parsed = ruff_python_parser::parse_expression(source).map_err(|error| {
+                    Diagnostic::at(
+                        self.source,
+                        expression.start + usize::from(error.location.start()),
+                        format!("invalid translation string: {error}"),
+                    )
+                })?;
+                let ruff_python_ast::Expr::StringLiteral(literal) = parsed.expr() else {
+                    return self.error(expression.start, "expected a literal translation string");
+                };
+                old = (keyword == "old").then(|| !literal.value.is_empty());
                 body.push(TranslationStringItem::String {
                     keyword: keyword.to_string(),
                     expression,
@@ -616,7 +621,8 @@ impl Parser<'_> {
             }
             self.index += 1;
         }
-        if old {
+        // The SDK silently accepts a final empty old string.
+        if old == Some(true) {
             return self.error(line.span.end, "final old string is missing a translation");
         }
         Ok(InitStatement::TranslationStrings {
@@ -633,7 +639,7 @@ fn physical_line_start(source: &str, offset: usize) -> usize {
 }
 
 fn style_property(name: &str) -> bool {
-    // Metadata from renpy/scripts/generate_styles.py, reference fb1843662.
+    // Metadata matches Ren'Py 8.6.2's style.prefixed_all_properties.
     const PREFIXES: &[&str] = &[
         "selected_hover_",
         "selected_idle_",
