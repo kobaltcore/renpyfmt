@@ -6,7 +6,7 @@ pub(super) fn render(
     source: &str,
     statement: &InitStatement,
     comment: Option<&Comment>,
-    depth: usize,
+    indent: usize,
     layout: &mut Layout,
 ) {
     let text = |span: &std::ops::Range<usize>| &source[span.clone()];
@@ -36,7 +36,7 @@ pub(super) fn render(
                     text(expression)
                 ),
                 comment,
-                depth,
+                indent,
                 layout,
             );
         }
@@ -44,39 +44,44 @@ pub(super) fn render(
             source,
             &format!("init offset = {}", text(value)),
             comment,
-            depth,
+            indent,
             layout,
         ),
         InitStatement::Block { header, body } => {
-            line(source, text(header), comment, depth, layout);
-            super::format_items(source, body, depth + 1, layout);
+            line(source, text(header), comment, indent, layout);
+            super::format_items(source, body, indent + 4, layout);
         }
         InitStatement::Inline { prefix, child } => {
             let mut child = (**child).clone();
             child.trailing_comment = comment.cloned();
             let mut temporary = Layout::default();
-            super::format_items(source, &[Item::Statement(child)], depth, &mut temporary);
+            temporary.preserve_script_indent = layout.preserve_script_indent;
+            super::format_items(source, &[Item::Statement(child)], indent, &mut temporary);
             let mut output = temporary.finish();
-            output.insert_str(depth * 4, &format!("{} ", text(prefix)));
+            output.insert_str(indent, &format!("{} ", text(prefix)));
             layout.raw(&output);
         }
         InitStatement::Python { header, suite } => {
-            line(source, text(header), comment, depth, layout);
-            let output = suite.source_at_indent(source, (depth + 1) * 4);
+            line(source, text(header), comment, indent, layout);
+            let output = suite.source_at_indent(source, indent + 4);
             // The final suite newline is a script boundary. Normalize it so
             // a CR followed by the printer's LF cannot accidentally collapse
             // a requested blank line into a single CRLF on the first pass.
             layout.raw(output.trim_end_matches(['\r', '\n']));
             layout.raw("\n");
         }
-        InitStatement::PythonLine { code } => {
-            line(source, &format!("$ {}", text(code)), comment, depth, layout)
-        }
+        InitStatement::PythonLine { code } => line(
+            source,
+            &format!("$ {}", text(code)),
+            comment,
+            indent,
+            layout,
+        ),
         InitStatement::Directive { tail } => line(
             source,
             &format!("rpy {}", text(tail)),
             comment,
-            depth,
+            indent,
             layout,
         ),
         InitStatement::Style {
@@ -93,7 +98,7 @@ pub(super) fn render(
             if body.is_some() {
                 header.push(':');
             }
-            line(source, &header, comment, depth, layout);
+            line(source, &header, comment, indent, layout);
             if let Some(body) = body {
                 for item in body {
                     match item {
@@ -101,7 +106,7 @@ pub(super) fn render(
                             source,
                             text(&comment.span).trim_end(),
                             None,
-                            depth + 1,
+                            indent + 4,
                             layout,
                         ),
                         StyleItem::Line(style) => {
@@ -111,21 +116,21 @@ pub(super) fn render(
                                 .map(|clause| style_clause(source, clause))
                                 .collect::<Vec<_>>()
                                 .join(" ");
-                            line(source, &text, style.comment.as_ref(), depth + 1, layout);
+                            line(source, &text, style.comment.as_ref(), indent + 4, layout);
                         }
                     }
                 }
             }
         }
         InitStatement::TranslationStrings { header, body } => {
-            line(source, text(header), comment, depth, layout);
+            line(source, text(header), comment, indent, layout);
             for item in body {
                 match item {
                     TranslationStringItem::Comment(comment) => line(
                         source,
                         text(&comment.span).trim_end(),
                         None,
-                        depth + 1,
+                        indent + 4,
                         layout,
                     ),
                     TranslationStringItem::String {
@@ -136,7 +141,7 @@ pub(super) fn render(
                         source,
                         &format!("{keyword} {}", text(expression)),
                         comment.as_ref(),
-                        depth + 1,
+                        indent + 4,
                         layout,
                     ),
                 }
@@ -155,10 +160,10 @@ fn style_clause(source: &str, clause: &StyleClause) -> String {
     }
 }
 
-fn line(source: &str, text: &str, comment: Option<&Comment>, depth: usize, layout: &mut Layout) {
+fn line(source: &str, text: &str, comment: Option<&Comment>, indent: usize, layout: &mut Layout) {
     let text = match comment {
         Some(comment) => format!("{text}  {}", source[comment.span.clone()].trim_end()),
         None => text.into(),
     };
-    layout.line(depth, &text);
+    layout.line(indent, &text);
 }

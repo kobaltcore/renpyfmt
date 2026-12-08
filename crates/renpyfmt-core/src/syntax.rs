@@ -35,6 +35,7 @@ pub struct Document<'a> {
     /// Contiguous, non-overlapping ranges covering every input byte.
     pub tokens: Vec<Token>,
     pub items: Vec<Item>,
+    pub(crate) preserve_script_indent: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -51,6 +52,7 @@ pub enum Item {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Statement {
     pub span: Span,
+    pub indent: usize,
     pub kind: StatementKind,
     pub trailing_comment: Option<Comment>,
 }
@@ -63,6 +65,9 @@ pub enum DeclarationKind {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StatementKind {
+    Custom {
+        source: Span,
+    },
     Atl(atl::AtlStatement),
     Layered(layered::LayeredStatement),
     Init(init::InitStatement),

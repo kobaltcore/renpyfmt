@@ -3,26 +3,26 @@ use crate::layout::Layout;
 use crate::syntax::flow::{FlowStatement, MenuEntry};
 use crate::syntax::{Comment, Item, Statement};
 
-fn line(source: &str, text: &str, comment: Option<&Comment>, depth: usize, layout: &mut Layout) {
+fn line(source: &str, text: &str, comment: Option<&Comment>, indent: usize, layout: &mut Layout) {
     let text = match comment {
         Some(comment) => format!("{text}  {}", source[comment.span.clone()].trim_end()),
         None => text.to_string(),
     };
-    layout.line(depth, &text);
+    layout.line(indent, &text);
 }
 
 pub(super) fn render(
     source: &str,
     flow: &FlowStatement,
     comment: Option<&Comment>,
-    depth: usize,
+    indent: usize,
     layout: &mut Layout,
 ) {
     match flow {
         FlowStatement::Conditional { branches } => {
             for branch in branches {
                 for comment in &branch.leading_comments {
-                    line(source, &source[comment.span.clone()], None, depth, layout);
+                    line(source, &source[comment.span.clone()], None, indent, layout);
                 }
                 let text = match &branch.condition {
                     Some(condition) => {
@@ -34,10 +34,10 @@ pub(super) fn render(
                     source,
                     &text,
                     branch.trailing_comment.as_ref(),
-                    depth,
+                    indent,
                     layout,
                 );
-                format_items(source, &branch.body, depth + 1, layout);
+                format_items(source, &branch.body, indent + 4, layout);
             }
         }
         FlowStatement::While { condition, body } => {
@@ -45,21 +45,22 @@ pub(super) fn render(
                 source,
                 &format!("while {}:", &source[condition.clone()]),
                 comment,
-                depth,
+                indent,
                 layout,
             );
-            format_items(source, body, depth + 1, layout);
+            format_items(source, body, indent + 4, layout);
         }
         FlowStatement::Call { tail } => line(
             source,
             &format!("call {}", &source[tail.clone()]),
             comment,
-            depth,
+            indent,
             layout,
         ),
         FlowStatement::Menu {
             name,
             arguments,
+            indent: source_indent,
             entries,
         } => {
             let mut header = "menu".to_string();
@@ -71,14 +72,19 @@ pub(super) fn render(
                 header.push_str(&source[arguments.clone()]);
             }
             header.push(':');
-            line(source, &header, comment, depth, layout);
+            line(source, &header, comment, indent, layout);
+            let entry_indent = if layout.preserve_script_indent {
+                *source_indent
+            } else {
+                indent + 4
+            };
             for entry in entries {
                 match entry {
                     MenuEntry::Comment(comment) => line(
                         source,
                         source[comment.span.clone()].trim_end(),
                         None,
-                        depth + 1,
+                        entry_indent,
                         layout,
                     ),
                     MenuEntry::Caption {
@@ -87,10 +93,11 @@ pub(super) fn render(
                     } => {
                         let statement = Statement {
                             span: 0..0,
+                            indent: entry_indent,
                             kind: (**say).clone(),
                             trailing_comment: trailing_comment.clone(),
                         };
-                        format_items(source, &[Item::Statement(statement)], depth + 1, layout);
+                        format_items(source, &[Item::Statement(statement)], entry_indent, layout);
                     }
                     MenuEntry::Clause {
                         keyword,
@@ -100,7 +107,7 @@ pub(super) fn render(
                         source,
                         &format!("{keyword} {}", &source[expression.clone()]),
                         trailing_comment.as_ref(),
-                        depth + 1,
+                        entry_indent,
                         layout,
                     ),
                     MenuEntry::Choice {
@@ -123,10 +130,10 @@ pub(super) fn render(
                             source,
                             &header,
                             trailing_comment.as_ref(),
-                            depth + 1,
+                            entry_indent,
                             layout,
                         );
-                        format_items(source, body, depth + 2, layout);
+                        format_items(source, body, entry_indent + 4, layout);
                     }
                 }
             }

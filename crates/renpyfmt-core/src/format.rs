@@ -3,8 +3,9 @@ mod init;
 mod media;
 
 use crate::Diagnostic;
+use crate::custom::Registration;
 use crate::layout::Layout;
-use crate::parser::parse;
+use crate::parser::parse_with_custom;
 use crate::syntax::{Item, StatementKind};
 
 /// Formats a supported Ren'Py script without changing literal or Python spelling.
@@ -12,13 +13,33 @@ use crate::syntax::{Item, StatementKind};
 /// Unsupported or invalid syntax returns a diagnostic before any output is
 /// produced. Filesystem handling belongs to the caller.
 pub fn format(source: &str) -> Result<String, Diagnostic> {
-    let document = parse(source)?;
+    format_with_custom(source, &[])
+}
+
+/// Format with creator-defined statements copied from their original source ranges.
+pub fn format_with_custom(
+    source: &str,
+    registrations: &[Registration],
+) -> Result<String, Diagnostic> {
+    let document = parse_with_custom(source, registrations)?;
     let mut layout = Layout::default();
+    layout.preserve_script_indent = document.preserve_script_indent;
     format_items(source, &document.items, 0, &mut layout);
     Ok(layout.finish())
 }
 
-pub(super) fn format_items(source: &str, items: &[Item], depth: usize, layout: &mut Layout) {
+pub(super) fn format_items(source: &str, items: &[Item], indent: usize, layout: &mut Layout) {
+    let indent = if layout.preserve_script_indent {
+        items
+            .iter()
+            .find_map(|item| match item {
+                Item::Statement(statement) => Some(statement.indent),
+                Item::Comment(_) => None,
+            })
+            .unwrap_or(indent)
+    } else {
+        indent
+    };
     let mut previous_was_label = false;
     for (index, item) in items.iter().enumerate() {
         let follows_comment = index > 0 && matches!(&items[index - 1], Item::Comment(_));
@@ -37,7 +58,7 @@ pub(super) fn format_items(source: &str, items: &[Item], depth: usize, layout: &
                 if !follows_comment && (previous_was_label || introduces_label) {
                     layout.blank_line();
                 }
-                layout.line(depth, source[comment.span.clone()].trim_end());
+                layout.line(indent, source[comment.span.clone()].trim_end());
             }
             Item::Statement(statement) => {
                 let is_label = matches!(statement.kind, StatementKind::Label { .. });
@@ -47,6 +68,11 @@ pub(super) fn format_items(source: &str, items: &[Item], depth: usize, layout: &
 
                 let mut body = None;
                 let mut text = match &statement.kind {
+                    StatementKind::Custom { source: span } => {
+                        layout.raw(&source[span.clone()]);
+                        previous_was_label = false;
+                        continue;
+                    }
                     StatementKind::Atl(value) => {
                         body = value.body();
                         source[statement.span.clone()].to_owned()
@@ -68,7 +94,7 @@ pub(super) fn format_items(source: &str, items: &[Item], depth: usize, layout: &
                             source,
                             value,
                             statement.trailing_comment.as_ref(),
-                            depth,
+                            indent,
                             layout,
                         );
                         previous_was_label = false;
@@ -96,7 +122,7 @@ pub(super) fn format_items(source: &str, items: &[Item], depth: usize, layout: &
                             source,
                             flow,
                             statement.trailing_comment.as_ref(),
-                            depth,
+                            indent,
                             layout,
                         );
                         previous_was_label = false;
@@ -153,10 +179,10 @@ pub(super) fn format_items(source: &str, items: &[Item], depth: usize, layout: &
                     text.push_str("  ");
                     text.push_str(source[comment.span.clone()].trim_end());
                 }
-                layout.line(depth, &text);
+                layout.line(indent, &text);
 
                 if let Some(body) = body {
-                    format_items(source, body, depth + 1, layout);
+                    format_items(source, body, indent + 4, layout);
                 }
                 previous_was_label = is_label;
             }

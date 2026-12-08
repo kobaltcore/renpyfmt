@@ -41,6 +41,9 @@ fn snapshot(source: &str, items: &[Item]) -> Vec<String> {
             )),
             Item::Statement(statement) => {
                 match &statement.kind {
+                    StatementKind::Custom { source: span } => {
+                        result.push(source[span.clone()].to_owned());
+                    }
                     StatementKind::Atl(value) => {
                         result.extend(language_snapshot(source, &statement.span, value.body()))
                     }
@@ -160,6 +163,7 @@ fn snapshot_flow(
             name,
             arguments,
             entries,
+            ..
         } => {
             result.push(format!(
                 "menu:{:?}:{:?}",
@@ -179,6 +183,7 @@ fn snapshot_flow(
                         source,
                         &[Item::Statement(renpyfmt_core::syntax::Statement {
                             span: 0..0,
+                            indent: 0,
                             kind: (**say).clone(),
                             trailing_comment: trailing_comment.clone(),
                         })],

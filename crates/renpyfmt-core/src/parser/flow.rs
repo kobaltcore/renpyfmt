@@ -159,10 +159,11 @@ impl Parser<'_> {
                     None
                 };
                 self.index += 1;
-                let entries = self.menu_body(line.indent)?;
+                let (indent, entries) = self.menu_body(line.indent)?;
                 StatementKind::Flow(FlowStatement::Menu {
                     name,
                     arguments,
+                    indent,
                     entries,
                 })
             }
@@ -173,6 +174,7 @@ impl Parser<'_> {
         };
         Ok(Some(Statement {
             span: line.span.clone(),
+            indent: line.indent,
             kind,
             trailing_comment: if first == "if" || first == "IF" {
                 None
@@ -495,7 +497,7 @@ impl Parser<'_> {
         text.len() == 2
     }
 
-    fn menu_body(&mut self, parent_indent: usize) -> Result<Vec<MenuEntry>, Diagnostic> {
+    fn menu_body(&mut self, parent_indent: usize) -> Result<(usize, Vec<MenuEntry>), Diagnostic> {
         let indent = self.lines[self.index..]
             .iter()
             .find(|line| !line.code.is_empty())
@@ -639,6 +641,6 @@ impl Parser<'_> {
         if !has_choice {
             return self.error(self.source.len(), "menu does not contain any choices");
         }
-        Ok(entries)
+        Ok((indent, entries))
     }
 }

@@ -86,8 +86,12 @@ impl Parser<'_> {
                             span: child_token.span.start..line.span.end,
                             code: line.code[child_start..].to_vec(),
                             trailing_comment: line.trailing_comment.clone(),
+                            physical: line.physical.clone(),
                         };
                         let mut child = self.script_statement(&child_line)?;
+                        if matches!(child.kind, StatementKind::Custom { .. }) {
+                            return Ok(Some(child.kind));
+                        }
                         child.trailing_comment = None;
                         if !inline_init_child(self.source, &child.kind) {
                             return self.error(child_line.code[0].span.start, "init expects a single statement; use an init block for this statement");

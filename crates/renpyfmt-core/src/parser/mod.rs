@@ -1,5 +1,6 @@
 //! A source grammar, independent of Ren'Py runtime AST transformations.
 mod atl;
+mod custom;
 mod flow;
 mod init;
 mod layered;
@@ -9,11 +10,20 @@ mod screen;
 mod testlang;
 
 use crate::Diagnostic;
+use crate::custom::Registration;
 use crate::lexer::{is_word_continue, is_word_start, lex};
 use crate::syntax::{Comment, Document, Item, Span, Statement, StatementKind, Token, TokenKind};
 
 /// Parse the supported subset, retaining all input bytes and source spelling.
 pub fn parse(source: &str) -> Result<Document<'_>, Diagnostic> {
+    parse_with_custom(source, &[])
+}
+
+/// Parse using the creator-defined statements active before this source file.
+pub fn parse_with_custom<'a>(
+    source: &'a str,
+    registrations: &[Registration],
+) -> Result<Document<'a>, Diagnostic> {
     let tokens = lex(source)?;
     let lines = logical_lines(source, &tokens)?;
     let mut parser = Parser {
@@ -22,24 +32,28 @@ pub fn parse(source: &str) -> Result<Document<'_>, Diagnostic> {
         index: 0,
         has_global_label: false,
         monologue_delimiter: "\n\n",
+        registrations,
+        preserve_script_indent: false,
     };
     let items = parser.items(0)?;
     Ok(Document {
         source,
         tokens,
         items,
+        preserve_script_indent: parser.preserve_script_indent,
     })
 }
 
 #[derive(Clone)]
-pub(super) struct Line {
+pub(crate) struct Line {
     pub(super) indent: usize,
     pub(super) span: Span,
     pub(super) code: Vec<Token>,
     pub(super) trailing_comment: Option<Comment>,
+    pub(super) physical: Span,
 }
 
-fn logical_lines(source: &str, tokens: &[Token]) -> Result<Vec<Line>, Diagnostic> {
+pub(crate) fn logical_lines(source: &str, tokens: &[Token]) -> Result<Vec<Line>, Diagnostic> {
     let mut lines = Vec::new();
     let mut start_token = 0;
     let mut line_start = 0;
@@ -67,7 +81,12 @@ fn logical_lines(source: &str, tokens: &[Token]) -> Result<Vec<Line>, Diagnostic
             }
         }
         if token.kind == TokenKind::Newline && delimiters.is_empty() {
-            push_line(source, &tokens[start_token..index], line_start, &mut lines);
+            push_line(
+                source,
+                &tokens[start_token..index],
+                line_start..token.span.end,
+                &mut lines,
+            );
             start_token = index + 1;
             line_start = token.span.end;
         }
@@ -75,11 +94,16 @@ fn logical_lines(source: &str, tokens: &[Token]) -> Result<Vec<Line>, Diagnostic
     if let Some((_, offset)) = delimiters.first() {
         return Err(Diagnostic::at(source, *offset, "unclosed delimiter"));
     }
-    push_line(source, &tokens[start_token..], line_start, &mut lines);
+    push_line(
+        source,
+        &tokens[start_token..],
+        line_start..source.len(),
+        &mut lines,
+    );
     Ok(lines)
 }
 
-fn push_line(source: &str, tokens: &[Token], line_start: usize, lines: &mut Vec<Line>) {
+fn push_line(source: &str, tokens: &[Token], physical: Span, lines: &mut Vec<Line>) {
     let code: Vec<_> = tokens
         .iter()
         .filter(|token| {
@@ -99,7 +123,7 @@ fn push_line(source: &str, tokens: &[Token], line_start: usize, lines: &mut Vec<
     let Some(first) = first else {
         return;
     };
-    let indent = source[line_start..first.span.start]
+    let indent = source[physical.start..first.span.start]
         .trim_start_matches('\u{feff}')
         .chars()
         .take_while(|ch| *ch == ' ')
@@ -118,6 +142,7 @@ fn push_line(source: &str, tokens: &[Token], line_start: usize, lines: &mut Vec<
         span,
         code,
         trailing_comment,
+        physical,
     });
 }
 
@@ -127,6 +152,8 @@ pub(super) struct Parser<'a> {
     pub(super) index: usize,
     pub(super) has_global_label: bool,
     pub(super) monologue_delimiter: &'static str,
+    registrations: &'a [Registration],
+    preserve_script_indent: bool,
 }
 
 impl Parser<'_> {
@@ -201,6 +228,9 @@ impl Parser<'_> {
     }
 
     pub(super) fn script_statement(&mut self, line: &Line) -> Result<Statement, Diagnostic> {
+        if let Some(kind) = self.custom_statement(line)? {
+            return Ok(line.statement(kind));
+        }
         if let Some(kind) = self.atl_statement(line)? {
             return Ok(line.statement(kind));
         }
@@ -515,6 +545,7 @@ impl Line {
     fn statement(&self, kind: StatementKind) -> Statement {
         Statement {
             span: self.span.clone(),
+            indent: self.indent,
             kind,
             trailing_comment: self.trailing_comment.clone(),
         }

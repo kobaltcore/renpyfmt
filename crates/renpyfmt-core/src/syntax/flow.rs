@@ -22,6 +22,7 @@ pub enum FlowStatement {
     Menu {
         name: Option<Span>,
         arguments: Option<Span>,
+        indent: usize,
         entries: Vec<MenuEntry>,
     },
     Call {
