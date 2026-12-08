@@ -28,23 +28,28 @@ shape as built-in syntax can parse as that built-in form.
 ```sh
 renpyfmt format story.rpy
 renpyfmt check story.rpy
+renpyfmt format game/
+renpyfmt check game/
 renpyfmt format - < story.rpy
 renpyfmt check - --stdin-filename story.rpy < story.rpy
 ```
 
-`format` rewrites one regular file after successful parsing and formatting. It
-replaces the file atomically, retaining its permissions. Symlinks are rejected.
+`format` replaces each changed file atomically, retaining its permissions.
 With `-`, it reads stdin and writes formatted source to stdout instead.
+
+Both commands accept one file or recursively process regular `.rpy` files in a
+directory. They skip symlinks during discovery and reject a symlink passed
+directly. If an individual file fails, processing continues with the remaining
+files and the command exits with status `2`.
 
 `check` never writes source files and exits with:
 
-- `0`: already formatted
-- `1`: formatting would change the input
+- `0`: all files are already formatted or no files were discovered
+- `1`: at least one file would change and there were no errors
 - `2`: invalid/unsupported syntax, usage error, or an I/O failure
 
 `--stdin-filename` is optional and provides the filename shown in diagnostics.
-The CLI accepts one input at a time and does not discover files or format Python
-files. There is no language server, editor extension, or release workflow.
+There is no language server, editor extension, or release workflow.
 
 ## Workspace
 

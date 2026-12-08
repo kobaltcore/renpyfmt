@@ -17,7 +17,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Format one file in place, or format stdin to stdout with '-'.
+    /// Format a file or a directory of .rpy files in place, or format stdin to stdout with '-'.
     Format(Input),
     /// Check formatting without writing (exit 1 if formatting would change).
     Check(Input),
@@ -25,8 +25,8 @@ enum Command {
 
 #[derive(Args)]
 struct Input {
-    /// Ren'Py source file, or '-' to read stdin.
-    file: PathBuf,
+    /// Ren'Py source file, directory to scan recursively, or '-' to read stdin.
+    path: PathBuf,
 
     /// Name used in diagnostics when reading stdin.
     #[arg(long, value_name = "PATH")]
@@ -49,64 +49,109 @@ fn main() -> ExitCode {
 }
 
 fn run(input: Input, check: bool) -> Result<u8, String> {
-    let stdin = input.file.as_os_str() == "-";
-    if !stdin && input.stdin_filename.is_some() {
+    if input.path.as_os_str() == "-" {
+        return run_stdin(input.stdin_filename.as_deref(), check);
+    }
+    if input.stdin_filename.is_some() {
         return Err("--stdin-filename requires reading stdin with '-'".into());
     }
-    let name = if stdin {
-        input
-            .stdin_filename
-            .as_deref()
-            .unwrap_or(Path::new("<stdin>"))
-    } else {
-        &input.file
-    };
 
-    let (source, permissions) = if stdin {
-        let mut source = String::new();
-        io::stdin()
-            .read_to_string(&mut source)
-            .map_err(|error| format!("{}: {error}", name.display()))?;
-        (source, None)
-    } else {
-        let metadata = fs::symlink_metadata(&input.file)
-            .map_err(|error| format!("{}: {error}", name.display()))?;
-        if !metadata.file_type().is_file() {
-            return Err(format!(
-                "{}: expected a regular file (symlinks are not supported)",
-                name.display()
-            ));
-        }
-        let source = fs::read_to_string(&input.file)
-            .map_err(|error| format!("{}: {error}", name.display()))?;
-        (source, Some(metadata.permissions()))
-    };
-
-    let formatted =
-        renpyfmt_core::format(&source).map_err(|error| format!("{}:{error}", name.display()))?;
-    if check {
-        if formatted == source {
-            return Ok(0);
-        }
-        writeln!(io::stdout().lock(), "Would reformat: {}", name.display())
-            .map_err(|error| format!("stdout: {error}"))?;
-        return Ok(1);
+    let path = &input.path;
+    let metadata = path_metadata(path)?;
+    if !metadata.is_dir() {
+        return run_file(path, metadata, check);
     }
 
-    if stdin {
-        io::stdout()
-            .lock()
-            .write_all(formatted.as_bytes())
-            .map_err(|error| format!("stdout: {error}"))?;
-    } else if formatted != source {
-        replace_file(
-            &input.file,
-            &formatted,
-            permissions.expect("file permissions"),
-        )
+    let mut status = 0;
+    for file in discover_files(path)? {
+        match path_metadata(&file).and_then(|metadata| run_file(&file, metadata, check)) {
+            Ok(code) => status = status.max(code),
+            Err(message) => {
+                eprintln!("{message}");
+                status = 2;
+            }
+        }
+    }
+    Ok(status)
+}
+
+fn path_metadata(path: &Path) -> Result<fs::Metadata, String> {
+    // Keep trailing slashes or dots from making metadata follow a directory symlink.
+    fs::symlink_metadata(path.components().as_path())
+        .map_err(|error| format!("{}: {error}", path.display()))
+}
+
+fn discover_files(root: &Path) -> Result<Vec<PathBuf>, String> {
+    let mut directories = vec![root.to_path_buf()];
+    let mut files = Vec::new();
+    while let Some(directory) = directories.pop() {
+        let entries = fs::read_dir(&directory)
+            .map_err(|error| format!("{}: {error}", directory.display()))?;
+        for entry in entries {
+            let entry = entry.map_err(|error| format!("{}: {error}", directory.display()))?;
+            let path = entry.path();
+            let kind = entry
+                .file_type()
+                .map_err(|error| format!("{}: {error}", path.display()))?;
+            if kind.is_dir() {
+                directories.push(path);
+            } else if kind.is_file() && path.extension().is_some_and(|ext| ext == "rpy") {
+                files.push(path);
+            }
+        }
+    }
+    files.sort_unstable();
+    Ok(files)
+}
+
+fn run_stdin(name: Option<&Path>, check: bool) -> Result<u8, String> {
+    let name = name.unwrap_or(Path::new("<stdin>"));
+    let mut source = String::new();
+    io::stdin()
+        .read_to_string(&mut source)
         .map_err(|error| format!("{}: {error}", name.display()))?;
+    let formatted = format_source(name, &source)?;
+    if check {
+        return check_source(name, &source, &formatted);
+    }
+    io::stdout()
+        .lock()
+        .write_all(formatted.as_bytes())
+        .map_err(|error| format!("stdout: {error}"))?;
+    Ok(0)
+}
+
+fn run_file(path: &Path, metadata: fs::Metadata, check: bool) -> Result<u8, String> {
+    if !metadata.is_file() {
+        return Err(format!(
+            "{}: expected a regular file (symlinks are not supported)",
+            path.display()
+        ));
+    }
+    let source =
+        fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let formatted = format_source(path, &source)?;
+    if check {
+        return check_source(path, &source, &formatted);
+    }
+    if formatted != source {
+        replace_file(path, &formatted, metadata.permissions())
+            .map_err(|error| format!("{}: {error}", path.display()))?;
     }
     Ok(0)
+}
+
+fn format_source(name: &Path, source: &str) -> Result<String, String> {
+    renpyfmt_core::format(source).map_err(|error| format!("{}:{error}", name.display()))
+}
+
+fn check_source(name: &Path, source: &str, formatted: &str) -> Result<u8, String> {
+    if formatted == source {
+        return Ok(0);
+    }
+    writeln!(io::stdout().lock(), "Would reformat: {}", name.display())
+        .map_err(|error| format!("stdout: {error}"))?;
+    Ok(1)
 }
 
 fn replace_file(path: &Path, source: &str, permissions: fs::Permissions) -> io::Result<()> {
