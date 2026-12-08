@@ -39,7 +39,52 @@ pub(super) fn simple_expression_end(
     Ok(cursor.index)
 }
 
+pub(super) fn image_component_end(
+    parser: &Parser<'_>,
+    tokens: &[Token],
+    start: usize,
+) -> Result<Option<usize>, Diagnostic> {
+    let mut cursor = Cursor {
+        parser,
+        tokens,
+        index: start,
+    };
+    Ok(cursor.image_component()?.map(|_| cursor.index))
+}
+
 impl Parser<'_> {
+    pub(super) fn atl_image_name(&self, tokens: &[Token]) -> Result<Vec<Span>, Diagnostic> {
+        let mut cursor = Cursor {
+            parser: self,
+            tokens,
+            index: 1,
+        };
+        let name = cursor.image_name()?;
+        cursor.finish()?;
+        Ok(name)
+    }
+
+    pub(super) fn atl_display_header(
+        &self,
+        tokens: &[Token],
+    ) -> Result<MediaStatement, Diagnostic> {
+        let mut cursor = Cursor {
+            parser: self,
+            tokens,
+            index: 0,
+        };
+        let header = match (cursor.peek(), cursor.at(1)) {
+            (Some("show"), Some("layer")) => cursor.layer(false)?,
+            (Some("camera"), _) => cursor.layer(true)?,
+            (Some("show"), Some("screen")) | (Some("scene"), None | Some("onlayer")) => {
+                return cursor.error("expected a displayable for an ATL block");
+            }
+            _ => cursor.display()?,
+        };
+        cursor.finish()?;
+        Ok(header)
+    }
+
     pub(super) fn media_statement(&self, line: &Line) -> Result<Option<StatementKind>, Diagnostic> {
         let mut cursor = Cursor {
             parser: self,
@@ -50,17 +95,8 @@ impl Parser<'_> {
         let statement = match first {
             "image" => {
                 cursor.index += 1;
-                let mut name = Vec::new();
-                while let Some(component) = cursor.image_component()? {
-                    if self.source[component.clone()].starts_with('-') {
-                        return cursor.error("image definition components may not start with '-'");
-                    }
-                    name.push(component);
-                }
-                if name.is_empty() {
-                    return cursor.error("expected image name");
-                }
-                cursor.require("=", "expected '='; ATL image blocks are not supported yet")?;
+                let name = cursor.image_name()?;
+                cursor.require("=", "expected '=' or ':' after image name")?;
                 let expression = cursor.rest_expression()?;
                 MediaStatement::Image { name, expression }
             }
@@ -188,8 +224,6 @@ impl Cursor<'_, '_> {
     fn finish(&self) -> Result<(), Diagnostic> {
         if self.index == self.tokens.len() {
             Ok(())
-        } else if self.peek() == Some(":") {
-            self.error("ATL blocks are not supported yet")
         } else {
             self.error("unexpected text after built-in statement")
         }
@@ -229,6 +263,22 @@ impl Cursor<'_, '_> {
             return Ok(None);
         }
         Ok(Some(start..end))
+    }
+    fn image_name(&mut self) -> Result<Vec<Span>, Diagnostic> {
+        let mut name = Vec::new();
+        while let Some(component) = self.image_component()? {
+            if self.parser.source[component.clone()].starts_with('-') {
+                return self.parser.error(
+                    component.start,
+                    "image definition components may not start with '-'",
+                );
+            }
+            name.push(component);
+        }
+        if name.is_empty() {
+            return self.error("expected image name");
+        }
+        Ok(name)
     }
     fn optional_expression(&mut self) -> Result<Option<Span>, Diagnostic> {
         if self.index == self.tokens.len() {

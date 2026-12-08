@@ -1,6 +1,8 @@
 //! Source-preserving syntax for Ren'Py source constructs.
+pub mod atl;
 pub mod flow;
 pub mod init;
+pub mod layered;
 pub mod media;
 
 use std::ops::Range;
@@ -59,6 +61,8 @@ pub enum DeclarationKind {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StatementKind {
+    Atl(atl::AtlStatement),
+    Layered(layered::LayeredStatement),
     Init(init::InitStatement),
     Flow(flow::FlowStatement),
     Media(media::MediaStatement),

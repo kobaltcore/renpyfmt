@@ -45,7 +45,16 @@ pub(super) fn format_items(source: &str, items: &[Item], depth: usize, layout: &
                     layout.blank_line();
                 }
 
+                let mut body = None;
                 let mut text = match &statement.kind {
+                    StatementKind::Atl(value) => {
+                        body = value.body();
+                        source[statement.span.clone()].to_owned()
+                    }
+                    StatementKind::Layered(value) => {
+                        body = value.body();
+                        source[statement.span.clone()].to_owned()
+                    }
                     StatementKind::Init(value) => {
                         init::render(
                             source,
@@ -61,8 +70,9 @@ pub(super) fn format_items(source: &str, items: &[Item], depth: usize, layout: &
                         name,
                         parameters,
                         hide,
-                        ..
+                        body: items,
                     } => {
+                        body = Some(items);
                         format!(
                             "label {}{}{}:",
                             &source[name.clone()],
@@ -137,7 +147,7 @@ pub(super) fn format_items(source: &str, items: &[Item], depth: usize, layout: &
                 }
                 layout.line(depth, &text);
 
-                if let StatementKind::Label { body, .. } = &statement.kind {
+                if let Some(body) = body {
                     format_items(source, body, depth + 1, layout);
                 }
                 previous_was_label = is_label;

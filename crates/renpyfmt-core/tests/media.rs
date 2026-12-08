@@ -70,7 +70,7 @@ fn screen_invocations_preserve_expression_pass_and_python_arguments() {
 }
 
 #[test]
-fn malformed_media_and_deferred_atl_are_rejected() {
+fn malformed_media_and_atl_are_rejected() {
     for source in [
         "show\n",
         "hide\n",
@@ -97,9 +97,9 @@ fn malformed_media_and_deferred_atl_are_rejected() {
         "show screen inventory unknown\n",
         "image -invalid name = thing\n",
         "image bg =\n",
-        "show eileen:\n    xalign .5\n",
-        "camera:\n    xalign .5\n",
-        "image bg:\n    xalign .5\n",
+        "show eileen:\n",
+        "camera:\n    xalign\n",
+        "image bg:\n    linear\n",
     ] {
         assert!(format(source).is_err(), "accepted {source:?}");
     }

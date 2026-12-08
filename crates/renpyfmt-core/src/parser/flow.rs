@@ -234,7 +234,7 @@ impl Parser<'_> {
         }
     }
 
-    fn signature_parts(&self, span: &Span) -> Result<Vec<Vec<Token>>, Diagnostic> {
+    pub(super) fn signature_parts(&self, span: &Span) -> Result<Vec<Vec<Token>>, Diagnostic> {
         let mut code = crate::lexer::lex(&self.source[span.clone()])?;
         for token in &mut code {
             token.span = token.span.start + span.start..token.span.end + span.start;
@@ -403,7 +403,11 @@ impl Parser<'_> {
         Ok(())
     }
 
-    fn label_target_end(&self, code: &[Token], start: usize) -> Result<usize, Diagnostic> {
+    pub(super) fn label_target_end(
+        &self,
+        code: &[Token],
+        start: usize,
+    ) -> Result<usize, Diagnostic> {
         let mut index = start;
         if code.get(index).is_some_and(|token| self.text(token) == ".") {
             index += 1;

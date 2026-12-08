@@ -41,6 +41,12 @@ fn snapshot(source: &str, items: &[Item]) -> Vec<String> {
             )),
             Item::Statement(statement) => {
                 match &statement.kind {
+                    StatementKind::Atl(value) => {
+                        result.extend(language_snapshot(source, &statement.span, value.body()))
+                    }
+                    StatementKind::Layered(value) => {
+                        result.extend(language_snapshot(source, &statement.span, value.body()))
+                    }
                     StatementKind::Init(value) => result.extend(init_snapshot(source, value)),
                     StatementKind::Label {
                         name,
@@ -91,6 +97,19 @@ fn snapshot(source: &str, items: &[Item]) -> Vec<String> {
                 }
             }
         }
+    }
+    result
+}
+
+fn language_snapshot(
+    source: &str,
+    header: &renpyfmt_core::syntax::Span,
+    body: Option<&[Item]>,
+) -> Vec<String> {
+    let mut result = vec![source[header.clone()].to_owned()];
+    if let Some(body) = body {
+        result.extend(snapshot(source, body));
+        result.push("end language block".into());
     }
     result
 }

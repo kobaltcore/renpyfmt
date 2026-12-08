@@ -1,6 +1,8 @@
 //! A source grammar, independent of Ren'Py runtime AST transformations.
+mod atl;
 mod flow;
 mod init;
+mod layered;
 mod media;
 
 use crate::Diagnostic;
@@ -128,6 +130,17 @@ impl Parser<'_> {
     pub(super) fn items(&mut self, indent: usize) -> Result<Vec<Item>, Diagnostic> {
         let monologue_delimiter = self.monologue_delimiter;
         let has_global_label = self.has_global_label;
+        let items = self.items_with(indent, Self::script_statement);
+        self.monologue_delimiter = monologue_delimiter;
+        self.has_global_label = has_global_label;
+        items
+    }
+
+    fn items_with(
+        &mut self,
+        indent: usize,
+        mut parse: impl FnMut(&mut Self, &Line) -> Result<Statement, Diagnostic>,
+    ) -> Result<Vec<Item>, Diagnostic> {
         let mut items = Vec::new();
         while let Some(line) = self.lines.get(self.index) {
             if line.code.is_empty() {
@@ -161,24 +174,49 @@ impl Parser<'_> {
                 ));
             }
             let line = line.clone();
-            let statement = if let Some(kind) = self.init_statement(&line)? {
-                Statement {
-                    span: line.span.clone(),
-                    kind,
-                    trailing_comment: line.trailing_comment.clone(),
-                }
-            } else if let Some(statement) = self.flow_statement(&line)? {
-                statement
-            } else {
-                let statement = self.statement(&line)?;
-                self.index += 1;
-                statement
-            };
-            items.push(Item::Statement(statement));
+            items.push(Item::Statement(parse(self, &line)?));
         }
-        self.monologue_delimiter = monologue_delimiter;
-        self.has_global_label = has_global_label;
         Ok(items)
+    }
+
+    pub(super) fn nested_items(
+        &mut self,
+        parent: &Line,
+        required: bool,
+        mut parse: impl FnMut(&mut Self, &Line) -> Result<StatementKind, Diagnostic>,
+    ) -> Result<Vec<Item>, Diagnostic> {
+        self.index += 1;
+        let next = self.lines[self.index..]
+            .iter()
+            .find(|candidate| !candidate.code.is_empty());
+        if let Some(next) = next.filter(|candidate| candidate.indent > parent.indent) {
+            return self.items_with(next.indent, |parser, line| {
+                let kind = parse(parser, line)?;
+                Ok(line.statement(kind))
+            });
+        }
+        if required {
+            return self.error(parent.span.end, "expected a non-empty indented block");
+        }
+        Ok(Vec::new())
+    }
+
+    pub(super) fn script_statement(&mut self, line: &Line) -> Result<Statement, Diagnostic> {
+        if let Some(kind) = self.atl_statement(line)? {
+            return Ok(line.statement(kind));
+        }
+        if let Some(kind) = self.layered_statement(line)? {
+            return Ok(line.statement(kind));
+        }
+        if let Some(kind) = self.init_statement(line)? {
+            return Ok(line.statement(kind));
+        }
+        if let Some(statement) = self.flow_statement(line)? {
+            return Ok(statement);
+        }
+        let statement = self.statement(line)?;
+        self.index += 1;
+        Ok(statement)
     }
 
     pub(super) fn statement(&self, line: &Line) -> Result<Statement, Diagnostic> {
@@ -489,6 +527,16 @@ impl Parser<'_> {
     }
 }
 
+impl Line {
+    fn statement(&self, kind: StatementKind) -> Statement {
+        Statement {
+            span: self.span.clone(),
+            kind,
+            trailing_comment: self.trailing_comment.clone(),
+        }
+    }
+}
+
 fn unsupported_keyword(keyword: &str) -> bool {
     matches!(
         keyword,
@@ -506,7 +554,6 @@ fn unsupported_keyword(keyword: &str) -> bool {
             | "hide"
             | "with"
             | "image"
-            | "transform"
             | "$"
             | "python"
             | "init"
@@ -516,7 +563,6 @@ fn unsupported_keyword(keyword: &str) -> bool {
             | "testsuite"
             | "translate"
             | "style"
-            | "layeredimage"
             | "play"
             | "queue"
             | "stop"

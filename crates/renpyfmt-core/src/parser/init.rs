@@ -8,7 +8,7 @@ use crate::lexer::lex;
 use crate::syntax::init::{
     InitStatement, PythonSuite, StyleClause, StyleItem, StyleLine, TranslationStringItem,
 };
-use crate::syntax::{Comment, DeclarationKind, Span, Statement, StatementKind, Token, TokenKind};
+use crate::syntax::{Comment, DeclarationKind, Span, StatementKind, Token, TokenKind};
 
 impl Parser<'_> {
     pub(super) fn init_statement(
@@ -81,21 +81,8 @@ impl Parser<'_> {
                             code: line.code[child_start..].to_vec(),
                             trailing_comment: line.trailing_comment.clone(),
                         };
-                        let child = if let Some(kind) = self.init_statement(&child_line)? {
-                            Statement {
-                                span: child_line.span,
-                                kind,
-                                trailing_comment: None,
-                            }
-                        } else if let Some(mut child) = self.flow_statement(&child_line)? {
-                            child.trailing_comment = None;
-                            child
-                        } else {
-                            let mut child = self.statement(&child_line)?;
-                            child.trailing_comment = None;
-                            self.index += 1;
-                            child
-                        };
+                        let mut child = self.script_statement(&child_line)?;
+                        child.trailing_comment = None;
                         if !inline_init_child(self.source, &child.kind) {
                             return self.error(child_line.code[0].span.start, "init expects a single statement; use an init block for this statement");
                         }
@@ -273,7 +260,11 @@ impl Parser<'_> {
         })
     }
 
-    fn integer(&self, code: &[Token], start: usize) -> Result<(Option<Span>, usize), Diagnostic> {
+    pub(super) fn integer(
+        &self,
+        code: &[Token],
+        start: usize,
+    ) -> Result<(Option<Span>, usize), Diagnostic> {
         let mut end = start;
         if code
             .get(end)
@@ -667,6 +658,7 @@ fn style_property(name: &str) -> bool {
 // The inline form accepts one reference parser node. Constructs expanded to
 // multiple statements by Ren'Py require an explicit init block instead.
 fn inline_init_child(source: &str, statement: &StatementKind) -> bool {
+    use crate::syntax::atl::AtlStatement;
     use crate::syntax::flow::FlowStatement;
     use crate::syntax::media::MediaStatement;
     match statement {
@@ -687,6 +679,14 @@ fn inline_init_child(source: &str, statement: &StatementKind) -> bool {
         }
         StatementKind::Media(MediaStatement::Display {
             transition: Some(_),
+            ..
+        })
+        | StatementKind::Atl(AtlStatement::Display {
+            header:
+                MediaStatement::Display {
+                    transition: Some(_),
+                    ..
+                },
             ..
         }) => false,
         StatementKind::Say { literal, .. } => {
