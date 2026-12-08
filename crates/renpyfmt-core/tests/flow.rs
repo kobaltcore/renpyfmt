@@ -3,6 +3,25 @@ use renpyfmt_core::parse;
 use support::assert_invariants;
 
 #[test]
+fn formats_dialogue_whose_literal_touches_the_speaker_or_attributes() {
+    let source = r#"label start:
+    extend"Line."
+    rachel"Another line."
+    speakers["lead"]"From an expression."
+    e happy'An image attribute.'
+    e @ worried"A temporary attribute."
+"#;
+    let expected = r#"label start:
+    extend "Line."
+    rachel "Another line."
+    speakers["lead"] "From an expression."
+    e happy 'An image attribute.'
+    e @ worried "A temporary attribute."
+"#;
+    assert_eq!(assert_invariants(source), expected);
+}
+
+#[test]
 fn conditional_branches_and_loops_preserve_conditions_comments_and_ownership() {
     let source = "label start:\n  if ready and (score > 1): # first\n    while running:\n      pass\n  # branch note\n  elif retry:\n    jump .again\n  else: # final\n    return result\nlabel .again:\n  IF platform == 'web':\n    pass\n  ELIF other:\n    pass\n  ELSE:\n    return\n";
     let formatted = assert_invariants(source);

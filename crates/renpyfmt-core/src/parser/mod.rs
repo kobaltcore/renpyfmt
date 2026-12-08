@@ -281,12 +281,6 @@ impl Parser<'_> {
         if literal_index == 0 {
             return self.error(code[0].span.start, "expected dialogue speaker");
         }
-        if code[literal_index - 1].span.end == code[literal_index].span.start {
-            return self.error(
-                code[literal_index].span.start,
-                "expected whitespace before dialogue literal",
-            );
-        }
         // The reference word scanner consumes the entire potential identifier
         // before checking isidentifier(). A split invalid suffix cannot become
         // an adjacent image attribute (x€ is not speaker x plus attribute €).

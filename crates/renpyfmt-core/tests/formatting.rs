@@ -143,7 +143,6 @@ fn malformed_statements_and_unsupported_variants_reject_safely() {
         "define value =\n",
         "label .local:\n    pass\n",
         "label start:\n    F\"unsupported dialogue prefix\"\n",
-        "label start:\n    e\"missing space\"\n",
         "label start:\n    return 1 +\n",
     ] {
         assert!(format(source).is_err(), "unexpectedly accepted {source:?}");
