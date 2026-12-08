@@ -1,7 +1,8 @@
 //! Syntax-first formatting for standard Ren'Py script statements.
 //!
-//! Custom statements, ATL, screen definitions, layered images, and test-language
-//! bodies are deferred. Embedded Python retains its source spelling.
+//! Includes ATL, Screen Language 2, layered images, and test language.
+//! Embedded Python retains its source spelling. Project-defined syntax is
+//! outside the supported grammar.
 //!
 //! Parsing retains original source ranges and every token. Runtime lowering,
 //! filesystem access, and identifier rewriting do not belong in this crate.

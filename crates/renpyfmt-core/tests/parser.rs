@@ -84,7 +84,7 @@ fn rejects_invalid_and_unsupported_inputs() {
         "define x =\n",
         "default x += 2\n",
         "pass extra\n",
-        "screen test():\n    pass\n",
+        "screen test():\n    text\n",
         "    pass\n",
         "label start:\n  pass\n    pass\n",
         "\tpass\n",

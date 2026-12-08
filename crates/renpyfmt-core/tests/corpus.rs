@@ -12,15 +12,20 @@ fn collect_scripts(path: &Path, scripts: &mut Vec<PathBuf>) {
         let kind = entry.file_type().expect("read corpus entry type");
         if kind.is_dir() {
             collect_scripts(&entry.path(), scripts);
-        } else if kind.is_file() && entry.path().extension().is_some_and(|ext| ext == "rpy") {
+        } else if kind.is_file()
+            && entry
+                .path()
+                .extension()
+                .is_some_and(|ext| ext == "rpy" || ext == "rpym")
+        {
             scripts.push(entry.path());
         }
     }
 }
 
-/// Exercises real files without modifying or copying the external game project.
-/// Whole files outside the MVP grammar must reject; accepted single-statement
-/// excerpts additionally exercise the formatter on substantial real dialogue.
+/// Exercises complete scripts and script modules without modifying the corpus.
+/// Accepted single-statement excerpts also exercise supported syntax in files
+/// that contain project-defined statements.
 #[test]
 #[ignore = "set RENPYFMT_CORPUS to an external Ren'Py project and run with --ignored --nocapture"]
 fn external_corpus_preserves_supported_files_and_statement_excerpts() {
@@ -28,7 +33,10 @@ fn external_corpus_preserves_supported_files_and_statement_excerpts() {
     let mut scripts = Vec::new();
     collect_scripts(Path::new(&root), &mut scripts);
     scripts.sort();
-    assert!(!scripts.is_empty(), "corpus contains no .rpy files");
+    assert!(
+        !scripts.is_empty(),
+        "corpus contains no .rpy or .rpym files"
+    );
 
     let mut supported_files = 0;
     let mut rejected_files = 0;

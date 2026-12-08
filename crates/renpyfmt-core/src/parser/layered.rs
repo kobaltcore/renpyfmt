@@ -27,7 +27,7 @@ impl Parser<'_> {
 
         let mut state = Properties::default();
         let mut can_continue_condition = false;
-        let body = self.nested_items(line, true, |parser, child| {
+        let body = self.nested_items(line, |parser, child| {
             let keyword = &parser.source[child.code[0].span.clone()];
             let kind = match keyword {
                 "attribute" => parser.layer_entry(child, Scope::Attribute, false)?,
@@ -80,7 +80,7 @@ impl Parser<'_> {
             } else {
                 scope
             };
-            Some(self.nested_items(line, true, |parser, child| {
+            Some(self.nested_items(line, |parser, child| {
                 let kind = match parser.text(&child.code[0]) {
                     "pass" => parser.layer_pass(child)?,
                     "attribute" if scope == Scope::GroupBody => {
@@ -165,7 +165,7 @@ impl Parser<'_> {
             _ => return self.error(line.span.start, "unexpected text after layered image else"),
         };
         let mut state = Properties::default();
-        let body = self.nested_items(line, true, |parser, child| {
+        let body = self.nested_items(line, |parser, child| {
             parser
                 .layer_contents(child, Scope::Condition, &mut state)
                 .map(StatementKind::Layered)

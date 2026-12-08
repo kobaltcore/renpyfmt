@@ -6,8 +6,9 @@ A source-preserving formatter for Ren'Py script.
 
 The formatter supports standard script flow and menus, full dialogue syntax,
 labels and calls with signatures/arguments, declarations and initialization,
-embedded Python, visual and audio statements, screen invocations, styles,
-translations, and script directives. See the [coverage checklist](docs/standard-script-coverage.md)
+embedded Python, visual and audio statements, styles, translations, and script
+directives. It also supports built-in ATL, Screen Language 2, layered images,
+and test language. See the [coverage checklist](docs/standard-script-coverage.md)
 for variants, reference pointers, and verification boundaries.
 
 Python source is validated and retains its spelling; Python formatting is not
@@ -15,10 +16,12 @@ implemented yet. Dialogue strings retain their quote style, escapes,
 interpolation, and contents. Formatting normalizes supported statement spacing,
 block indentation, blank-line separation, and the final newline. Whitespace inside
 opaque expressions, literals and Python suites is preserved where required.
+ATL, screen, layered-image, and test-language statements format block
+indentation and comments while preserving spacing within each statement.
 
-Custom statements, ATL, screen definitions, layered images and test language are
-not supported yet. Unsupported or malformed syntax produces a diagnostic and
-leaves the entire file unchanged.
+Project-defined syntax is outside the supported grammar. On a parse diagnostic,
+the formatter leaves the entire file unchanged. Custom statements with the same
+shape as built-in syntax can parse as that built-in form.
 
 ## Usage
 
@@ -59,10 +62,9 @@ one typed syntax tree. The Ren'Py reference implementation in `../renpy` defines
 accepted syntax and behavior; runtime transformations do not belong in the
 formatting representation.
 
-Build complete vertical slices before expanding coverage. Next layers include
-custom statements, Ruff-backed Python formatting, ATL and screens. Keep each
-language modular and introduce shared layout capabilities only when implemented
-syntax needs them.
+Build complete vertical slices before expanding coverage. Keep each language
+modular and introduce shared layout capabilities when implemented syntax needs
+them.
 
 ## Development
 

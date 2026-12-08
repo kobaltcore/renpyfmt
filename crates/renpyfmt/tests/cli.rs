@@ -65,7 +65,7 @@ fn invalid_and_unsupported_files_are_left_byte_identical() {
     let path = dir.path().join("story.rpy");
     for source in [
         b"label start:\n    \"unterminated\n".as_slice(),
-        b"screen test():\n    pass\n".as_slice(),
+        b"screen test():\n    custom_widget \"Hello\"\n".as_slice(),
         b"define x = @\n".as_slice(),
         b"\xff\xfe\n".as_slice(),
     ] {
@@ -84,7 +84,7 @@ fn invalid_and_unsupported_files_are_left_byte_identical() {
 fn stdin_failures_report_the_filename_and_emit_no_source() {
     let output = run(
         &["format", "-", "--stdin-filename", "story.rpy"],
-        Some(b"screen test():\n    pass\n"),
+        Some(b"screen test():\n    text\n"),
     );
     assert_eq!(output.status.code(), Some(2));
     assert!(output.stdout.is_empty());

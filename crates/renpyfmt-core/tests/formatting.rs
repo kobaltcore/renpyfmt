@@ -119,7 +119,7 @@ fn empty_and_comment_only_sources_have_stable_output() {
 #[test]
 fn unsupported_syntax_is_an_error_instead_of_partial_output() {
     for source in [
-        "screen test():\n    text \"Hello\"\n",
+        "screen test():\n    custom_widget \"Hello\"\n",
         "label start:\n    custom statement\n",
     ] {
         assert!(format(source).is_err(), "unexpectedly accepted {source:?}");

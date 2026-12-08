@@ -122,7 +122,7 @@ impl Parser<'_> {
     }
 
     pub(super) fn atl_body(&mut self, line: &Line) -> Result<Vec<Item>, Diagnostic> {
-        self.nested_items(line, true, Self::atl_command_line)
+        self.nested_items(line, Self::atl_command_line)
     }
 
     fn atl_command_line(&mut self, line: &Line) -> Result<StatementKind, Diagnostic> {
@@ -153,7 +153,7 @@ impl Parser<'_> {
             Some(Body::Commands) => Some(self.atl_body(line)?),
             Some(Body::Interpolation {
                 mut previous_expression,
-            }) => Some(self.nested_items(line, true, |parser, property_line| {
+            }) => Some(self.nested_items(line, |parser, property_line| {
                 let mut cursor = Cursor::new(parser, &property_line.code, 0);
                 let clauses = cursor.clauses(&mut previous_expression, false)?;
                 cursor.finish()?;
@@ -370,7 +370,8 @@ impl<'a, 'source> Cursor<'a, 'source> {
                     AtlClause::Circles(self.expression()?)
                 }
                 "circles" => {
-                    return self.error("circles requires an expression on the interpolation header");
+                    return self
+                        .error("circles requires an expression on the interpolation header");
                 }
                 property if is_property(property) || property.starts_with("u_") => {
                     let orientation = property == "orientation";

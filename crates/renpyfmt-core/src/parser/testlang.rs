@@ -50,7 +50,7 @@ impl Parser<'_> {
         let mut statements_started = false;
         let mut hooks = HashSet::new();
         let mut conditional_open = false;
-        self.nested_items(line, true, |parser, child| {
+        self.nested_items(line, |parser, child| {
             let first = parser.text(&child.code[0]);
             let property = match (block, first) {
                 (TestBlock::Suite | TestBlock::Case | TestBlock::Hook, "xfail") => {

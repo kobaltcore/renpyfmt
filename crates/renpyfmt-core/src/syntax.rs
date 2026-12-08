@@ -4,6 +4,7 @@ pub mod flow;
 pub mod init;
 pub mod layered;
 pub mod media;
+pub mod screen;
 pub mod testlang;
 
 use std::ops::Range;
@@ -67,6 +68,7 @@ pub enum StatementKind {
     Init(init::InitStatement),
     Flow(flow::FlowStatement),
     Media(media::MediaStatement),
+    Screen(screen::ScreenStatement),
     Test(testlang::TestStatement),
     Label {
         name: Span,

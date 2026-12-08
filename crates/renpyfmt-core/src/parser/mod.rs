@@ -4,6 +4,7 @@ mod flow;
 mod init;
 mod layered;
 mod media;
+mod screen;
 mod testlang;
 
 use crate::Diagnostic;
@@ -183,23 +184,19 @@ impl Parser<'_> {
     pub(super) fn nested_items(
         &mut self,
         parent: &Line,
-        required: bool,
         mut parse: impl FnMut(&mut Self, &Line) -> Result<StatementKind, Diagnostic>,
     ) -> Result<Vec<Item>, Diagnostic> {
         self.index += 1;
         let next = self.lines[self.index..]
             .iter()
             .find(|candidate| !candidate.code.is_empty());
-        if let Some(next) = next.filter(|candidate| candidate.indent > parent.indent) {
-            return self.items_with(next.indent, |parser, line| {
-                let kind = parse(parser, line)?;
-                Ok(line.statement(kind))
-            });
-        }
-        if required {
+        let Some(next) = next.filter(|candidate| candidate.indent > parent.indent) else {
             return self.error(parent.span.end, "expected a non-empty indented block");
-        }
-        Ok(Vec::new())
+        };
+        self.items_with(next.indent, |parser, line| {
+            let kind = parse(parser, line)?;
+            Ok(line.statement(kind))
+        })
     }
 
     pub(super) fn script_statement(&mut self, line: &Line) -> Result<Statement, Diagnostic> {
@@ -210,6 +207,9 @@ impl Parser<'_> {
             return Ok(line.statement(kind));
         }
         if let Some(kind) = self.test_statement(line)? {
+            return Ok(line.statement(kind));
+        }
+        if let Some(kind) = self.screen_statement(line)? {
             return Ok(line.statement(kind));
         }
         if let Some(kind) = self.init_statement(line)? {
@@ -257,11 +257,7 @@ impl Parser<'_> {
                 }
             }
         };
-        Ok(Statement {
-            span: line.span.clone(),
-            kind,
-            trailing_comment: line.trailing_comment.clone(),
-        })
+        Ok(line.statement(kind))
     }
 
     pub(super) fn say(&self, code: &[Token]) -> Result<StatementKind, Diagnostic> {
@@ -562,7 +558,6 @@ fn unsupported_keyword(keyword: &str) -> bool {
             | "python"
             | "init"
             | "rpy"
-            | "screen"
             | "translate"
             | "style"
             | "play"
