@@ -3,6 +3,60 @@ use renpyfmt_core::parse;
 use support::assert_invariants;
 
 #[test]
+fn inserts_one_blank_line_after_dialogue() {
+    let source = concat!(
+        "label start:\r\n",
+        "  e   'Hello.' # greeting\r\n",
+        "  \r\n\r",
+        "  # A beat before the reply.\n",
+        "  'Narration.'\n",
+        "  e \"\"\"A multiline\r\n",
+        "literal.\"\"\" with dissolve\r\n",
+        "\n",
+        "  return\n",
+        "label end:\n",
+        "  'Fin.'\n\n",
+    );
+    let expected = concat!(
+        "label start:\n",
+        "    e 'Hello.'  # greeting\n\n",
+        "    # A beat before the reply.\n",
+        "    'Narration.'\n\n",
+        "    e \"\"\"A multiline\r\n",
+        "literal.\"\"\" with dissolve\n\n",
+        "    return\n\n",
+        "label end:\n",
+        "    'Fin.'\n\n",
+    );
+    assert_eq!(assert_invariants(source), expected);
+}
+
+#[test]
+fn inserts_one_blank_line_after_menu_captions() {
+    let source = concat!(
+        "menu:\n",
+        "  e   'Pick one.'\n",
+        "  'First':\n",
+        "    pass\n",
+        "menu:\n",
+        "  'Pick again.'\n\n\n",
+        "  'Second':\n",
+        "    pass\n",
+    );
+    let expected = concat!(
+        "menu:\n",
+        "    e 'Pick one.'\n\n",
+        "    'First':\n",
+        "        pass\n",
+        "menu:\n",
+        "    'Pick again.'\n\n",
+        "    'Second':\n",
+        "        pass\n",
+    );
+    assert_eq!(assert_invariants(source), expected);
+}
+
+#[test]
 fn formats_dialogue_whose_literal_touches_the_speaker_or_attributes() {
     let source = r#"label start:
     extend"Line."
@@ -13,10 +67,15 @@ fn formats_dialogue_whose_literal_touches_the_speaker_or_attributes() {
 "#;
     let expected = r#"label start:
     extend "Line."
+
     rachel "Another line."
+
     speakers["lead"] "From an expression."
+
     e happy 'An image attribute.'
+
     e @ worried "A temporary attribute."
+
 "#;
     assert_eq!(assert_invariants(source), expected);
 }

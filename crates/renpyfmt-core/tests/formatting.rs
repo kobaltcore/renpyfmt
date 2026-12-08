@@ -23,8 +23,8 @@ fn formats_a_complete_basic_story_without_rewriting_content() {
         "\n",
         "# Entry point\n",
         "label start:  # entry\n",
-        "    e 'Hello\\n[__counter], \\'friend\\'.'  # dialogue\n",
-        "    \"Narration with {i}markup{/i}.\"\n",
+        "    e 'Hello\\n[__counter], \\'friend\\'.'  # dialogue\n\n",
+        "    \"Narration with {i}markup{/i}.\"\n\n",
         "    jump .finish\n",
         "\n",
         "label .finish:\n",
@@ -87,7 +87,7 @@ fn preserves_comment_order_and_block_ownership() {
         "# file header\n",
         "label start:  # header\n",
         "    # before dialogue\n",
-        "    \"# not a comment\"  # after dialogue\n",
+        "    \"# not a comment\"  # after dialogue\n\n",
         "    # block footer\n",
         "\n",
         "# next label\n",
@@ -103,7 +103,7 @@ fn preserves_comment_order_and_block_ownership() {
 #[test]
 fn normalizes_external_line_endings_without_rewriting_literal_line_endings() {
     let source = "label start:\r\n  \"\"\"first\r\n  second\"\"\"\r\n  return\r\n\r\n";
-    let expected = "label start:\n    \"\"\"first\r\n  second\"\"\"\n    return\n";
+    let expected = "label start:\n    \"\"\"first\r\n  second\"\"\"\n\n    return\n";
     assert_eq!(format(source).unwrap(), expected);
     assert_eq!(format(expected).unwrap(), expected);
 }

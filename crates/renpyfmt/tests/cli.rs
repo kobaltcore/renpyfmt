@@ -71,7 +71,7 @@ fn directory_commands_process_root_and_nested_scripts() {
     for path in &scripts {
         assert_eq!(
             fs::read_to_string(path).unwrap(),
-            "label start:\n    \"Hello\"\n"
+            "label start:\n    \"Hello\"\n\n"
         );
     }
     assert_eq!(fs::read(ignored).unwrap(), b"\xff");
@@ -151,9 +151,9 @@ fn directory_discovery_preserves_custom_payloads_and_formats_builtin_statements(
     assert!(formatted.contains(opaque));
     assert!(formatted.starts_with(inline_init));
     assert!(formatted.contains("label start:\n  if ready:\n"));
-    assert!(formatted.contains("   e \"Ready.\"\n   play sound 'beep.ogg'\n"));
+    assert!(formatted.contains("   e \"Ready.\"\n\n   play sound 'beep.ogg'\n"));
     assert!(formatted.contains(&format!(
-        "  menu:\n   \"Continue.\":\n{menu_item}    e \"Continuing.\"\n"
+        "  menu:\n   \"Continue.\":\n{menu_item}    e \"Continuing.\"\n\n"
     )));
     assert!(formatted.ends_with("  FIXME   'note'  # preserve me  \n  pause 1\n"));
     assert!(with_file("check", &game).status.success());
@@ -197,12 +197,12 @@ fn custom_registration_applies_after_its_file_and_is_available_to_project_inputs
     assert!(output.status.success(), "{output:?}");
     assert_eq!(
         fs::read_to_string(&before).unwrap(),
-        "title \"Ordinary dialogue\"\n"
+        "title \"Ordinary dialogue\"\n\n"
     );
     assert!(
         fs::read_to_string(&registration)
             .unwrap()
-            .ends_with("title \"Still dialogue in the registration file\"\n")
+            .ends_with("title \"Still dialogue in the registration file\"\n\n")
     );
     assert_eq!(fs::read(after).unwrap(), expected);
 }
@@ -280,7 +280,7 @@ fn library_and_mod_registrations_follow_sdk_order() {
     assert_eq!(fs::read_to_string(mod_script).unwrap(), mod_source);
     assert_eq!(
         fs::read_to_string(base_script).unwrap(),
-        "lib    command   source syntax\nmodtitle \"Before mods\"\n"
+        "lib    command   source syntax\nmodtitle \"Before mods\"\n\n"
     );
 }
 
@@ -289,7 +289,7 @@ fn stdin_formats_to_stdout_and_check_has_same_status_contract() {
     let source = b"label start:\n  \"Hello\"   \n";
     let formatted = run(&["format", "-"], Some(source));
     assert!(formatted.status.success(), "{formatted:?}");
-    assert_eq!(formatted.stdout, b"label start:\n    \"Hello\"\n");
+    assert_eq!(formatted.stdout, b"label start:\n    \"Hello\"\n\n");
     assert!(formatted.stderr.is_empty());
     assert_eq!(run(&["check", "-"], Some(source)).status.code(), Some(1));
     assert_eq!(

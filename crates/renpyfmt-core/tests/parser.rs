@@ -184,7 +184,7 @@ fn identifiers_follow_python_unicode_identifier_rules() {
         for source in [
             format!("label {name}:\n"),
             format!("define {name} = 1\n"),
-            format!("{name} \"Hello\"\n"),
+            format!("{name} \"Hello\"\n\n"),
         ] {
             parse(&source).unwrap();
             assert_eq!(renpyfmt_core::format(&source).unwrap(), source);

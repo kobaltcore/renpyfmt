@@ -16,6 +16,7 @@ implemented yet. Dialogue strings retain their quote style, escapes,
 interpolation, and contents. Formatting normalizes supported statement spacing,
 block indentation, blank-line separation, and the final newline. Whitespace inside
 opaque expressions, literals and Python suites is preserved where required.
+The formatter puts exactly one blank line after dialogue and menu captions.
 ATL, screen, layered-image, and test-language statements format block
 indentation and comments while preserving spacing within each statement.
 

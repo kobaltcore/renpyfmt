@@ -180,6 +180,9 @@ pub(super) fn format_items(source: &str, items: &[Item], indent: usize, layout: 
                     text.push_str(source[comment.span.clone()].trim_end());
                 }
                 layout.line(indent, &text);
+                if matches!(&statement.kind, StatementKind::Say { .. }) {
+                    layout.blank_line();
+                }
 
                 if let Some(body) = body {
                     format_items(source, body, indent + 4, layout);
