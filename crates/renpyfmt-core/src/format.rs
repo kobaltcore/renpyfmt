@@ -55,6 +55,10 @@ pub(super) fn format_items(source: &str, items: &[Item], depth: usize, layout: &
                         body = value.body();
                         source[statement.span.clone()].to_owned()
                     }
+                    StatementKind::Test(value) => {
+                        body = value.body();
+                        source[statement.span.clone()].to_owned()
+                    }
                     StatementKind::Init(value) => {
                         init::render(
                             source,

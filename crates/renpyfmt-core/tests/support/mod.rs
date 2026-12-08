@@ -47,6 +47,9 @@ fn snapshot(source: &str, items: &[Item]) -> Vec<String> {
                     StatementKind::Layered(value) => {
                         result.extend(language_snapshot(source, &statement.span, value.body()))
                     }
+                    StatementKind::Test(value) => {
+                        result.extend(language_snapshot(source, &statement.span, value.body()))
+                    }
                     StatementKind::Init(value) => result.extend(init_snapshot(source, value)),
                     StatementKind::Label {
                         name,

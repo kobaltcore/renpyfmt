@@ -4,6 +4,7 @@ mod flow;
 mod init;
 mod layered;
 mod media;
+mod testlang;
 
 use crate::Diagnostic;
 use crate::lexer::{is_word_continue, is_word_start, lex};
@@ -206,6 +207,9 @@ impl Parser<'_> {
             return Ok(line.statement(kind));
         }
         if let Some(kind) = self.layered_statement(line)? {
+            return Ok(line.statement(kind));
+        }
+        if let Some(kind) = self.test_statement(line)? {
             return Ok(line.statement(kind));
         }
         if let Some(kind) = self.init_statement(line)? {
@@ -559,8 +563,6 @@ fn unsupported_keyword(keyword: &str) -> bool {
             | "init"
             | "rpy"
             | "screen"
-            | "testcase"
-            | "testsuite"
             | "translate"
             | "style"
             | "play"
