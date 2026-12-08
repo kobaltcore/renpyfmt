@@ -47,12 +47,25 @@ compiles the index in `eval` mode (`renpy/ast.py`); bare slice text such as
 
 ## Project-defined syntax
 
-The parser uses built-in screen, style, and ATL metadata. Project code can
-register extra statements, displayables, properties, and warper names. These
-registrations are outside the formatter's grammar. A custom statement that
-matches a built-in form can parse as that form. Ren'Py resolves project
-references and applies project-dependent rules, including deferred checks for
-positional-only transform parameters and `translate None` blocks.
+The CLI discovers direct `renpy.register_statement` and
+`renpy.statements.register` calls with literal names and block modes in
+`python early` suites in loose `.rpy` files. Registrations become active for
+later files in Ren'Py's script load order. This includes registrations that
+replace a built-in prefix. The formatter copies matching statements, comments,
+continuations, and any indented body verbatim. If an opaque statement is
+indented, the formatter preserves the file's existing script indents and still
+formats standard statement spacing.
+
+Discovery uses source inspection. Detected computed, conditional, indirect, or
+unsupported registrations produce a diagnostic for affected later files.
+Callbacks that consume sibling statements, registrations hidden behind
+arbitrary Python, and registrations from compiled scripts, archives, explicitly
+loaded modules, or `_ren.py` files are outside this discovery pass.
+
+Screen displayables, style properties, and ATL warpers still use built-in
+metadata. Ren'Py resolves project references and applies project-dependent
+checks such as those for positional-only transform parameters and
+`translate None` blocks.
 
 The formatter normalizes indentation and trailing comment spacing within the
 four embedded grammars. It preserves statement interiors, including multiline

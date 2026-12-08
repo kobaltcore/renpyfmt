@@ -1,9 +1,14 @@
+mod project;
+
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Args, Parser, Subcommand};
+use renpyfmt_core::custom::Registration;
+
+use project::Project;
 
 #[derive(Parser)]
 #[command(
@@ -59,12 +64,26 @@ fn run(input: Input, check: bool) -> Result<u8, String> {
     let path = &input.path;
     let metadata = path_metadata(path)?;
     if !metadata.is_dir() {
-        return run_file(path, metadata, check);
+        require_regular_file(path, &metadata)?;
+        return run_file(path, metadata, &file_registrations(path)?, check);
     }
 
+    let absolute =
+        fs::canonicalize(path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let project = Project::load(project::directory_root(&absolute))?;
     let mut status = 0;
     for file in discover_files(path)? {
-        match path_metadata(&file).and_then(|metadata| run_file(&file, metadata, check)) {
+        let relative = file
+            .strip_prefix(path)
+            .expect("discovered under selected directory");
+        let result = project
+            .registrations_for(&absolute.join(relative), &file)
+            .and_then(|registrations| {
+                let metadata = path_metadata(&file)?;
+                require_regular_file(&file, &metadata)?;
+                run_file(&file, metadata, &registrations, check)
+            });
+        match result {
             Ok(code) => status = status.max(code),
             Err(message) => {
                 eprintln!("{message}");
@@ -105,12 +124,16 @@ fn discover_files(root: &Path) -> Result<Vec<PathBuf>, String> {
 }
 
 fn run_stdin(name: Option<&Path>, check: bool) -> Result<u8, String> {
+    let registrations = name
+        .map(file_registrations)
+        .transpose()?
+        .unwrap_or_default();
     let name = name.unwrap_or(Path::new("<stdin>"));
     let mut source = String::new();
     io::stdin()
         .read_to_string(&mut source)
         .map_err(|error| format!("{}: {error}", name.display()))?;
-    let formatted = format_source(name, &source)?;
+    let formatted = format_source(name, &source, &registrations)?;
     if check {
         return check_source(name, &source, &formatted);
     }
@@ -121,16 +144,52 @@ fn run_stdin(name: Option<&Path>, check: bool) -> Result<u8, String> {
     Ok(0)
 }
 
-fn run_file(path: &Path, metadata: fs::Metadata, check: bool) -> Result<u8, String> {
+fn file_registrations(path: &Path) -> Result<Vec<Registration>, String> {
+    if path.extension().is_none_or(|ext| ext != "rpy") {
+        return Ok(Vec::new());
+    }
+    let parent = path
+        .parent()
+        .filter(|path| !path.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let absolute = match fs::canonicalize(parent) {
+        Ok(absolute) => absolute,
+        // A filename supplied to stdin can be a diagnostic label for a path
+        // that does not exist.
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(format!("{}: {error}", parent.display())),
+    };
+    let root = project::game_root(&absolute).or_else(|| {
+        path_metadata(path)
+            .is_ok_and(|metadata| metadata.is_file())
+            .then_some(absolute.as_path())
+    });
+    let Some(root) = root else {
+        return Ok(Vec::new());
+    };
+    let file = absolute.join(path.file_name().expect(".rpy suffix checked"));
+    Project::load(root.to_path_buf())?.registrations_for(&file, path)
+}
+
+fn require_regular_file(path: &Path, metadata: &fs::Metadata) -> Result<(), String> {
     if !metadata.is_file() {
         return Err(format!(
             "{}: expected a regular file (symlinks are not supported)",
             path.display()
         ));
     }
+    Ok(())
+}
+
+fn run_file(
+    path: &Path,
+    metadata: fs::Metadata,
+    registrations: &[Registration],
+    check: bool,
+) -> Result<u8, String> {
     let source =
         fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
-    let formatted = format_source(path, &source)?;
+    let formatted = format_source(path, &source, registrations)?;
     if check {
         return check_source(path, &source, &formatted);
     }
@@ -141,8 +200,13 @@ fn run_file(path: &Path, metadata: fs::Metadata, check: bool) -> Result<u8, Stri
     Ok(0)
 }
 
-fn format_source(name: &Path, source: &str) -> Result<String, String> {
-    renpyfmt_core::format(source).map_err(|error| format!("{}:{error}", name.display()))
+fn format_source(
+    name: &Path,
+    source: &str,
+    registrations: &[Registration],
+) -> Result<String, String> {
+    renpyfmt_core::format_with_custom(source, registrations)
+        .map_err(|error| format!("{}:{error}", name.display()))
 }
 
 fn check_source(name: &Path, source: &str, formatted: &str) -> Result<u8, String> {

@@ -19,9 +19,11 @@ opaque expressions, literals and Python suites is preserved where required.
 ATL, screen, layered-image, and test-language statements format block
 indentation and comments while preserving spacing within each statement.
 
-Project-defined syntax is outside the supported grammar. On a parse diagnostic,
-the formatter leaves the entire file unchanged. Custom statements with the same
-shape as built-in syntax can parse as that built-in form.
+The CLI automatically discovers literal creator-defined statement registrations
+in earlier game scripts. Matching statements and their bodies are copied
+verbatim, including registrations that replace a built-in statement. Discovery
+never runs project Python. On a parse diagnostic, the formatter leaves the
+affected file unchanged.
 
 ## Usage
 
@@ -48,7 +50,9 @@ files and the command exits with status `2`.
 - `1`: at least one file would change and there were no errors
 - `2`: invalid/unsupported syntax, usage error, or an I/O failure
 
-`--stdin-filename` is optional and provides the filename shown in diagnostics.
+`--stdin-filename` provides the filename shown in diagnostics. Supply the actual
+game path to enable discovery for stdin. For directory inputs, run the formatter
+on one game directory at a time.
 There is no language server, editor extension, or release workflow.
 
 ## Workspace

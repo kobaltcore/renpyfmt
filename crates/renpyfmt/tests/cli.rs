@@ -107,6 +107,184 @@ fn directory_errors_take_precedence_and_other_files_are_processed() {
 }
 
 #[test]
+fn directory_discovery_preserves_custom_payloads_and_formats_builtin_statements() {
+    let dir = tempfile::tempdir().unwrap();
+    let game = dir.path().join("game");
+    fs::create_dir(&game).unwrap();
+    let sentinel = dir.path().join("early-python-executed");
+    fs::write(
+        game.join("00-statements.rpy"),
+        format!(
+            r#"python early:
+    def parse_raw(lexer):
+        return lexer.raw_rest()
+
+    renpy.register_statement("play", parse=parse_raw)
+    renpy.statements.register("play music", parse=parse_raw, block=True)
+    renpy.statements.register('FIX''ME', parse=parse_raw)
+    open({sentinel:?}, "w").close()
+"#,
+        ),
+    )
+    .unwrap();
+    let story = game.join("story.rpy");
+    let opaque = concat!(
+        "   play    music    (theme,\r\n",
+        "          variant)  :  # preserve this  \r\n",
+        "      cue names without built-in syntax  \r\n",
+        "      # preserve the body comment too  \r\n",
+    );
+    let inline_init = "init  1  FIXME   'initialization'  # preserve me  \n";
+    let menu_item = "    FIXME   'inside a menu choice'  # preserve this too  \n";
+    let source = format!(
+        "{inline_init}label start :\n  if  ready :\n{opaque}   e\"Ready.\"\n   play    sound 'beep.ogg'\n  menu :\n   \"Continue.\" :\n{menu_item}    e\"Continuing.\"\n  FIXME   'note'  # preserve me  \n  pause   1\n"
+    );
+    fs::write(&story, &source).unwrap();
+
+    let output = with_file("check", &game);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(fs::read_to_string(&story).unwrap(), source);
+
+    let output = with_file("format", &game);
+    assert!(output.status.success(), "{output:?}");
+    let formatted = fs::read_to_string(&story).unwrap();
+    assert!(formatted.contains(opaque));
+    assert!(formatted.starts_with(inline_init));
+    assert!(formatted.contains("label start:\n  if ready:\n"));
+    assert!(formatted.contains("   e \"Ready.\"\n   play sound 'beep.ogg'\n"));
+    assert!(formatted.contains(&format!(
+        "  menu:\n   \"Continue.\":\n{menu_item}    e \"Continuing.\"\n"
+    )));
+    assert!(formatted.ends_with("  FIXME   'note'  # preserve me  \n  pause 1\n"));
+    assert!(with_file("check", &game).status.success());
+    assert!(!sentinel.exists());
+}
+
+#[test]
+fn custom_registration_applies_after_its_file_and_is_available_to_project_inputs() {
+    let dir = tempfile::tempdir().unwrap();
+    let game = dir.path().join("game");
+    let chapters = game.join("chapters");
+    fs::create_dir_all(&chapters).unwrap();
+    let before = game.join("00-before.rpy");
+    let registration = game.join("01-register.rpy");
+    let after = chapters.join("story.rpy");
+    fs::write(&before, "title   \"Ordinary dialogue\"\n").unwrap();
+    fs::write(
+        &registration,
+        concat!(
+            "python early:\n",
+            "    renpy.register_statement(\"title\", parse=lambda lexer: lexer.raw_rest())\n",
+            "title   \"Still dialogue in the registration file\"\n",
+        ),
+    )
+    .unwrap();
+    let source = "title   \"Chapter\"  \"Subtitle\"   # opaque\npass   \n";
+    fs::write(&after, source).unwrap();
+    let expected = b"title   \"Chapter\"  \"Subtitle\"   # opaque\npass\n";
+
+    let output = with_file("check", &after);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let output = run(
+        &["format", "-", "--stdin-filename", after.to_str().unwrap()],
+        Some(source.as_bytes()),
+    );
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(output.stdout, expected);
+    assert_eq!(fs::read_to_string(&after).unwrap(), source);
+
+    let output = with_file("format", &game);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        fs::read_to_string(&before).unwrap(),
+        "title \"Ordinary dialogue\"\n"
+    );
+    assert!(
+        fs::read_to_string(&registration)
+            .unwrap()
+            .ends_with("title \"Still dialogue in the registration file\"\n")
+    );
+    assert_eq!(fs::read(after).unwrap(), expected);
+}
+
+#[test]
+fn unresolved_registration_leaves_affected_files_untouched() {
+    let dir = tempfile::tempdir().unwrap();
+    let game = dir.path().join("game");
+    fs::create_dir(&game).unwrap();
+    let before = game.join("00-before.rpy");
+    let register = game.join("01-register.rpy");
+    let affected = game.join("02-story.rpy");
+    fs::write(&before, "pass   \n").unwrap();
+    fs::write(
+        &register,
+        r#"python early:
+    import os
+    name = os.environ.get("CUSTOM_STATEMENT", "title")
+    renpy.register_statement(name, parse=lambda lexer: lexer.raw_rest())
+"#,
+    )
+    .unwrap();
+    let source = "title   \"Could be dialogue or the custom statement\"\n";
+    fs::write(&affected, source).unwrap();
+
+    let output = with_file("format", &game);
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    let diagnostic = String::from_utf8(output.stderr).unwrap();
+    assert!(diagnostic.contains("01-register.rpy:4:"), "{diagnostic}");
+    assert_eq!(fs::read_to_string(before).unwrap(), "pass\n");
+    assert_eq!(fs::read_to_string(&affected).unwrap(), source);
+    let output = with_file("format", &affected);
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    assert_eq!(fs::read_to_string(affected).unwrap(), source);
+}
+
+#[test]
+fn library_and_mod_registrations_follow_sdk_order() {
+    let dir = tempfile::tempdir().unwrap();
+    let game = dir.path().join("game");
+    let library = game.join("libs/z-package");
+    let library_consumer = game.join("libs/a-package");
+    let mod_dir = game.join("mods/package");
+    for path in [&library, &library_consumer, &mod_dir] {
+        fs::create_dir_all(path).unwrap();
+    }
+    fs::write(game.join("libs/libs.txt"), "").unwrap();
+    fs::write(game.join("mods/mods.txt"), "").unwrap();
+    fs::write(
+        library.join("01-register.rpy"),
+        "python early:\n    renpy.register_statement(\"lib command\", parse=lambda lexer: lexer.raw_rest())\n",
+    )
+    .unwrap();
+    let library_script = library_consumer.join("02-story.rpy");
+    let library_source = "lib    command   source syntax\n";
+    fs::write(&library_script, library_source).unwrap();
+    let base_script = game.join("z-story.rpy");
+    fs::write(
+        &base_script,
+        "lib    command   source syntax\nmodtitle   \"Before mods\"\n",
+    )
+    .unwrap();
+    fs::write(
+        mod_dir.join("01-register.rpy"),
+        "python early:\n    renpy.register_statement(\"modtitle\", parse=lambda lexer: lexer.raw_rest())\n",
+    )
+    .unwrap();
+    let mod_script = mod_dir.join("02-story.rpy");
+    let mod_source = "modtitle   \"Chapter\" \"Subtitle\"\n";
+    fs::write(&mod_script, mod_source).unwrap();
+
+    let output = with_file("format", &game);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(fs::read_to_string(library_script).unwrap(), library_source);
+    assert_eq!(fs::read_to_string(mod_script).unwrap(), mod_source);
+    assert_eq!(
+        fs::read_to_string(base_script).unwrap(),
+        "lib    command   source syntax\nmodtitle \"Before mods\"\n"
+    );
+}
+
+#[test]
 fn stdin_formats_to_stdout_and_check_has_same_status_contract() {
     let source = b"label start:\n  \"Hello\"   \n";
     let formatted = run(&["format", "-"], Some(source));
